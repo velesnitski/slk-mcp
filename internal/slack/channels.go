@@ -440,3 +440,23 @@ func (s *ChannelService) Members(ctx context.Context, channelID string, limit in
 	}
 	return all, nil
 }
+
+// SharedWith lists the channels the operator can see that userID is a
+// member of (users.conversations with user=…, one page, no archived):
+// where a person can be reached with a mention when a DM is refused
+// (ADR 160).
+func (s *ChannelService) SharedWith(ctx context.Context, userID string, limit int) ([]goslack.Channel, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 100
+	}
+	chs, err := ratelimit.DoR(ctx, s.log, func() ([]goslack.Channel, error) {
+		out, _, err := s.api.GetConversationsForUserContext(ctx, &goslack.GetConversationsForUserParameters{
+			UserID: userID, Types: []string{"public_channel", "private_channel"}, Limit: limit, ExcludeArchived: true,
+		})
+		return out, err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("users.conversations: %w", err)
+	}
+	return chs, nil
+}

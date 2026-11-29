@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.88.0] - 2026-11-29
+
+### Added
+
+- **DM by e-mail.** `post_message` (and every tool that takes a DM
+  target) accepts an e-mail address, resolved with users.lookupByEmail.
+- **Smart DM delivery to non-members.** A pending invitation, a
+  deactivated account or an app is refused before anything is sent, with
+  what to do instead. When Slack refuses a DM – a single-channel guest, a
+  restricted guest, a Slack Connect person with no shared channel – the
+  error explains why and names the channels you share with them, so you
+  can post there with a mention. Nothing is posted on its own (ADR 160).
+
 ## [1.87.0] - 2026-11-29
 
 ### Added

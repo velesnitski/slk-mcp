@@ -271,3 +271,26 @@ func formatUserDisplay(u *goslack.User, fallbackID string) string {
 		return real + " (" + handle + ")"
 	}
 }
+
+// Info returns one user's profile via users.info: the guest, invited and
+// team fields the DM pre-flight reads (ADR 160).
+func (s *UserService) Info(ctx context.Context, userID string) (*goslack.User, error) {
+	return ratelimit.DoR(ctx, s.log, func() (*goslack.User, error) {
+		return s.api.GetUserInfoContext(ctx, userID)
+	})
+}
+
+// ByEmail resolves an e-mail address to a user via users.lookupByEmail
+// (needs users:read.email). A deactivated user is reported as not found.
+func (s *UserService) ByEmail(ctx context.Context, email string) (*goslack.User, error) {
+	u, err := ratelimit.DoR(ctx, s.log, func() (*goslack.User, error) {
+		return s.api.GetUserByEmailContext(ctx, email)
+	})
+	if err != nil {
+		if strings.Contains(err.Error(), "users_not_found") {
+			return nil, fmt.Errorf("no active Slack user has the e-mail %s in this workspace", email)
+		}
+		return nil, fmt.Errorf("users.lookupByEmail: %w", err)
+	}
+	return u, nil
+}

@@ -13,6 +13,7 @@ import (
 // reference can be any of the shapes an operator actually has at hand:
 //
 //	@handle          → that person's DM (roster lookup + conversations.open)
+//	name@company.com → that person's DM (users.lookupByEmail; ADR 160)
 //	U…/W… user id    → that person's DM (the unread digest's own DM
 //	                   headers print `#U0AAAA1111B`, so a copy-paste of
 //	                   that must Just Work)
@@ -28,6 +29,7 @@ const (
 	refChannel convRefKind = iota // name or canonical conversation id → ResolveID
 	refHandle                     // @handle → IDForHandle + OpenDM
 	refUserID                     // bare U…/W… user id → OpenDM
+	refEmail                      // e-mail address → lookupByEmail + OpenDM (ADR 160)
 )
 
 // classifyConversationRef decides how a channel reference should be
@@ -36,6 +38,9 @@ const (
 // rendered digests prefix everything with '#', including DM headers.
 func classifyConversationRef(ref string) (convRefKind, string) {
 	ref = strings.TrimSpace(ref)
+	if isEmailRef(ref) {
+		return refEmail, strings.TrimPrefix(ref, "@")
+	}
 	if strings.HasPrefix(ref, "@") {
 		return refHandle, ref
 	}
@@ -60,9 +65,15 @@ func (h *Hub) resolveConversation(ctx context.Context, ref string) (string, erro
 		if err != nil {
 			return "", err
 		}
-		return h.Channels().OpenDM(ctx, uid)
+		return h.openDMChecked(ctx, uid)
 	case refUserID:
-		return h.Channels().OpenDM(ctx, cleaned)
+		return h.openDMChecked(ctx, cleaned)
+	case refEmail:
+		u, err := h.Users().ByEmail(ctx, cleaned)
+		if err != nil {
+			return "", err
+		}
+		return h.openDMChecked(ctx, u.ID)
 	default:
 		return h.Channels().ResolveID(ctx, cleaned)
 	}

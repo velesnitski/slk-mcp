@@ -29,6 +29,8 @@ type UserClient interface {
 	Name(ctx context.Context, userID string) string
 	List(ctx context.Context) ([]goslack.User, error)
 	IDForHandle(ctx context.Context, handle string) (string, error)
+	Info(ctx context.Context, userID string) (*goslack.User, error)
+	ByEmail(ctx context.Context, email string) (*goslack.User, error)
 }
 
 // ChannelClient is the channel-resolution / introspection surface.
@@ -41,6 +43,7 @@ type ChannelClient interface {
 	Archive(ctx context.Context, channelID string) error
 	Unarchive(ctx context.Context, channelID string) error
 	OpenDM(ctx context.Context, userID string) (string, error)
+	SharedWith(ctx context.Context, userID string, limit int) ([]goslack.Channel, error)
 }
 
 // MessageClient covers reading channel history, fetching thread

@@ -209,7 +209,7 @@ func (h *Hub) registerThreadTools(s *server.MCPServer) {
 		s.AddTool(
 			mcp.NewTool("post_message",
 				mcp.WithDescription("Post a message to a channel. Supports thread replies. With several workspaces configured, pass `workspace` to target a non-primary one (default: primary). Pass `skip_if_recent` (minutes) to suppress a duplicate — if you already posted the identical text in that channel within the window, the post is skipped instead of repeated."),
-				mcp.WithString("channel", mcp.Required(), mcp.Description("Channel name or ID; @handle or a user ID for that person's DM; @me for your own DM")),
+				mcp.WithString("channel", mcp.Required(), mcp.Description("Channel name or ID; @handle, a user ID or an e-mail address for that person's DM; @me for your own DM. A DM Slack would refuse or never deliver (pending invitation, single-channel guest, Slack Connect with no shared channel) is not sent: the error says why and names channels you share with them.")),
 				mcp.WithString("text", mcp.Required(), mcp.Description("Message text (Slack markdown)")),
 				mcp.WithString("thread_ts", mcp.Description("Optional thread timestamp to reply in thread")),
 				mcp.WithString("workspace", mcp.Description(workspaceArgSingle)),

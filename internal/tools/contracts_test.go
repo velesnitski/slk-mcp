@@ -47,6 +47,14 @@ func (f *fakeUsers) IDForHandle(ctx context.Context, handle string) (string, err
 	return "", errors.New("no user matches handle")
 }
 
+func (f *fakeUsers) Info(ctx context.Context, id string) (*goslack.User, error) {
+	return &goslack.User{ID: id, Name: f.names[id]}, nil
+}
+
+func (f *fakeUsers) ByEmail(ctx context.Context, email string) (*goslack.User, error) {
+	return nil, errors.New("no user with that e-mail")
+}
+
 func TestUserClient_AcceptsFakeImplementation(t *testing.T) {
 	// Smoke-test the contract: a hand-rolled fake satisfies the
 	// interface declared in contracts.go. If this fails, the
