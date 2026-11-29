@@ -29,11 +29,14 @@ import (
 )
 
 // version is stamped at build time via -ldflags "-X main.version=x.y.z".
-var version = "1.86.5"
+var version = "1.87.0"
 
 const shutdownTimeout = 10 * time.Second
 
 func main() {
+	if isAuthCommand(os.Args[1:]) {
+		os.Exit(runAuthCommand(os.Args[1:], os.Stdout, os.Stderr))
+	}
 	if isHeadless(os.Args[1:]) {
 		os.Exit(runHeadless(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 	}
@@ -63,6 +66,7 @@ func run() error {
 		return err
 	}
 
+	attachSignIn(cfg, true) // the server may open the browser sign-in (ADR 159)
 	mcpServer, registry := buildServer(cfg, log)
 	client := registry[0].Client // primary workspace
 	switch {

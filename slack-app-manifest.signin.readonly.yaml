@@ -1,0 +1,47 @@
+# Slack app manifest for slk-mcp with "Sign in with Slack" – read-only.
+#
+# For Claude Desktop / Cowork and anyone who would rather not copy a token:
+# create the app from this file, copy its Client ID (public, not a secret)
+# into slk-mcp, and approve the sign-in in the browser on first use. The
+# token never leaves this machine and is kept in the system credential store.
+# Guide: docs/INSTALL.md. Same scopes as the token manifests (tested).
+display_information:
+  name: slk-mcp sign-in (read-only)
+  description: Personal Slack MCP server - read-only digests, search and commitments.
+  background_color: "#2c2d30"
+oauth_config:
+  # Sign in with Slack (ADR 159): the browser sends the code to slk-mcp on
+  # this machine. A redirect saved without a port matches any port.
+  redirect_urls:
+    - http://localhost/slk-mcp/callback
+  # PKCE makes the app a public client: no client secret, user scopes only.
+  # Slack cannot switch this off again without its support team.
+  pkce_enabled: true
+  scopes:
+    user:
+      - channels:history
+      - channels:read
+      - groups:history
+      - groups:read
+      - im:history
+      - im:read
+      - mpim:history
+      - mpim:read
+      - users:read
+      - users:read.email
+      - search:read
+      - files:read
+      - reactions:read
+      - canvases:read
+      - lists:read
+      - usergroups:read
+      # The one write scope: opening a DM by @handle (conversations.open) so
+      # transcribe_audio can find the latest voice note from a person. It
+      # sends nothing. Remove it if you never use that mode.
+      - im:write
+settings:
+  org_deploy_enabled: false
+  socket_mode_enabled: false
+  # Sign-in tokens rotate either way (12-hour access token, refresh
+  # token valid 30 days); slk-mcp renews them itself.
+  token_rotation_enabled: true

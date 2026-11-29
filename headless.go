@@ -53,6 +53,7 @@ func runHeadless(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "slk-mcp:", err)
 		return exitUsage
 	}
+	attachSignIn(cfg, false) // a scheduler cannot click "Allow": use `slk-mcp login` first
 	return headlessWith(cfg, args, stdin, stdout, stderr)
 }
 

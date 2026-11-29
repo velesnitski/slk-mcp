@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.87.0] - 2026-11-29
+
+### Added
+
+- **Sign in with Slack (OAuth PKCE).** Create the app from a sign-in
+  manifest, give slk-mcp its public Client ID (`SLACK_CLIENT_ID`, or the
+  new field in the desktop extension), and click **Allow** once in the
+  browser. No token is ever copied: it goes straight into the system
+  credential store (macOS Keychain, Windows Credential Manager) and
+  renews itself. `slk-mcp login` / `logout` for terminals (ADR 159).
+- Two sign-in manifests and their one-click create-app links; tests keep
+  their scopes equal to the token manifests and to what the sign-in
+  requests.
+- docs/INSTALL.md: the Cowork prompt now sets up sign-in, so the agent
+  can handle every value it is given; troubleshooting rows for sign-in.
+
+### Changed
+
+- The desktop extension's token field is optional; the Client ID field
+  comes first.
+
 ## [1.86.5] - 2026-11-27
 
 ### Changed

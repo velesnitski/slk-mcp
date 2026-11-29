@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/velesnitski/slk-mcp/internal/actions"
+	"github.com/velesnitski/slk-mcp/internal/auth"
 )
 
 // Config is the loaded runtime configuration for slk-mcp.
@@ -100,6 +101,16 @@ type Config struct {
 	// Per workspace: "date_order" in a SLACK_WORKSPACES entry. ADR 152.
 	DateOrder string
 
+	// ClientID (SLACK_CLIENT_ID) is the Client ID of a Slack app created
+	// from a sign-in manifest. With it and no user token, the operator signs
+	// in through the browser and the token lives in the system credential
+	// store (ADR 159). The primary workspace only.
+	ClientID string
+
+	// UserTokenSource supplies the live user token when signed in; set by
+	// the entry points, never from the environment.
+	UserTokenSource auth.TokenSource
+
 	// AuthorDateOrder reads a message's numeric dates in its author's own
 	// order when their Slack locale and time zone show it (default on;
 	// SLACK_AUTHOR_DATE_ORDER=off reads every message in the workspace's
@@ -182,7 +193,7 @@ type WorkspaceView struct {
 
 // ErrMissingToken is returned when neither bot nor user token is configured.
 var ErrMissingToken = errors.New(
-	"at least one of SLACK_TOKEN (xoxb-...) or SLACK_USER_TOKEN (xoxp-...) is required",
+	"one of SLACK_CLIENT_ID (Sign in with Slack), SLACK_USER_TOKEN (xoxp-...) or SLACK_TOKEN (xoxb-...) is required",
 )
 
 // Load reads configuration from environment variables.
@@ -211,6 +222,7 @@ func Load() *Config {
 		DateOrder:             strings.TrimSpace(os.Getenv("SLACK_DATE_ORDER")),
 		Locale:                strings.TrimSpace(os.Getenv("SLACK_LOCALE")),
 		AuthorDateOrder:       parseBoolDefault(os.Getenv("SLACK_AUTHOR_DATE_ORDER"), true),
+		ClientID:              strings.TrimSpace(os.Getenv("SLACK_CLIENT_ID")),
 
 		DecisionKeywords: []string{
 			"decided", "approved", "let's go with", "agreed",
@@ -219,6 +231,12 @@ func Load() *Config {
 		DecisionReactions: []string{
 			"white_check_mark", "heavy_check_mark", "eyes", "thumbsup",
 		},
+	}
+
+	// Signed in: the user token is a placeholder that the HTTP transport
+	// swaps for the live token on every request.
+	if c.UserToken == "" && c.ClientID != "" {
+		c.UserToken = auth.Placeholder
 	}
 
 	extra, err := ParseWorkspaces(os.Getenv("SLACK_WORKSPACES"))

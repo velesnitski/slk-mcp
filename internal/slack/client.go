@@ -11,6 +11,7 @@ import (
 	"sort"
 
 	goslack "github.com/slack-go/slack"
+	"github.com/velesnitski/slk-mcp/internal/auth"
 	"github.com/velesnitski/slk-mcp/internal/config"
 )
 
@@ -49,7 +50,11 @@ func New(cfg *config.Config, log *slog.Logger) *Client {
 	// apiOpts is empty in production — cfg.APIURL has no environment
 	// binding, so only an in-process caller (a test) can redirect the
 	// Web API. See the field's doc comment.
-	apiOpts := []goslack.Option{goslack.OptionHTTPClient(newHTTPClient())}
+	hc := newHTTPClient()
+	if cfg.UserTokenSource != nil {
+		hc = auth.Wrap(hc, cfg.UserTokenSource) // signed in (ADR 159)
+	}
+	apiOpts := []goslack.Option{goslack.OptionHTTPClient(hc)}
 	if cfg.APIURL != "" {
 		apiOpts = append(apiOpts, goslack.OptionAPIURL(cfg.APIURL))
 	}
@@ -96,6 +101,12 @@ func New(cfg *config.Config, log *slog.Logger) *Client {
 	// token, same base URL override (ADR 131).
 	if cfg.UserToken != "" {
 		c.Unread.counts = c.Canvas.ClientCounts
+	}
+	// Lists and Canvas use their own HTTP clients; they get the live token
+	// the same way.
+	if cfg.UserTokenSource != nil {
+		c.Lists.http = auth.Wrap(c.Lists.http, cfg.UserTokenSource)
+		c.Canvas.http = auth.Wrap(c.Canvas.http, cfg.UserTokenSource)
 	}
 
 	return c

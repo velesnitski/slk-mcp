@@ -21,6 +21,7 @@
       "command": "${__dirname}/server/slk-mcp",
       "args": ["-transport", "stdio"],
       "env": {
+        "SLACK_CLIENT_ID": "${user_config.slack_client_id}",
         "SLACK_USER_TOKEN": "${user_config.slack_user_token}",
         "SLACK_WORKSPACES": "${user_config.extra_workspaces}",
         "SLACK_READ_ONLY": "${user_config.read_only}",
@@ -34,12 +35,20 @@
     }
   },
   "user_config": {
+    "slack_client_id": {
+      "type": "string",
+      "title": "Slack app Client ID (Sign in with Slack)",
+      "description": "Recommended. The Client ID from your sign-in app's Basic Information page (public, not a secret). On first use a browser tab asks you to Allow; the token then stays in the system keychain. Leave the token field below empty.",
+      "required": false,
+      "default": ""
+    },
     "slack_user_token": {
       "type": "string",
-      "title": "Slack user token",
-      "description": "The User OAuth Token (xoxp-…) from your Slack app's OAuth & Permissions page. Create the app from the manifest in docs/INSTALL.md.",
+      "title": "Slack user token (instead of sign-in)",
+      "description": "Only if you don't use sign-in: the User OAuth Token (xoxp-…) from your Slack app's OAuth & Permissions page.",
       "sensitive": true,
-      "required": true
+      "required": false,
+      "default": ""
     },
     "extra_workspaces": {
       "type": "string",

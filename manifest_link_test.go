@@ -36,6 +36,9 @@ func TestManifestLinksMatchManifests(t *testing.T) {
 	want := map[string]bool{
 		compactManifest(t, "slack-app-manifest.yaml"):          false,
 		compactManifest(t, "slack-app-manifest.readonly.yaml"): false,
+		// Sign in with Slack (ADR 159).
+		compactManifest(t, "slack-app-manifest.signin.yaml"):          false,
+		compactManifest(t, "slack-app-manifest.signin.readonly.yaml"): false,
 	}
 	for _, doc := range []string{"docs/INSTALL.md", "README.md"} {
 		b, err := os.ReadFile(doc)

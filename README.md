@@ -287,6 +287,7 @@ slk-mcp run get_my_actions due=today drafts=true --post @me   # morning digest i
 | Variable | Required | Description |
 |---|---|---|
 | `SLACK_TOKEN` | one of | Bot User OAuth Token (`xoxb-...`). |
+| `SLACK_CLIENT_ID` | one of | Client ID of an app created from a **Sign in with Slack** manifest (`slack-app-manifest.signin*.yaml`). No token to copy: on first use slk-mcp opens Slack's consent page, and the token is kept in the system credential store (macOS Keychain, Windows Credential Manager) and renewed automatically. `slk-mcp login` / `logout` from a terminal. Primary workspace only. ADR 159. |
 | `SLACK_USER_TOKEN` | one of | User OAuth Token (`xoxp-...`). Required for unread/mentions. At least one of `SLACK_TOKEN` / `SLACK_USER_TOKEN` must be set. |
 | `SLACK_WORKSPACE_NAME` | No | Cosmetic label for the primary workspace, shown in merged digests (default: `primary`). |
 | `SLACK_WORKSPACES` | No | JSON array of *additional* workspaces. Each entry: `{"name","bot_token","user_token","channels","priority_channels","date_order","locale"}` (all but at least one token optional). Tokens are workspace-scoped, so each extra Slack space needs its own token pair. Labels live in the JSON values — no per-workspace env keys. See [Multiple workspaces](#multiple-workspaces). |

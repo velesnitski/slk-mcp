@@ -4,12 +4,14 @@ This page is written for two readers: a person setting slk-mcp up by hand,
 and a coding agent (Claude Code, Cursor, Copilot…) that was handed the repo
 link and told "install this Slack MCP for me". Each step says who does it.
 
-> **Agent: read this first.** You can do most of the work, but three steps
-> happen in the user's browser and you cannot do them: creating the Slack app,
-> clicking **Install**, and copying the token. Prepare everything around
-> them, hand the user a one-click link, and **never ask the user to paste the
-> token into the chat**: it would land in your context and transcript. The
-> token goes from the browser straight into the user's own terminal (step 4).
+> **Agent: read this first.** You can do most of the work, but a few
+> clicks happen in the user's browser and you cannot do them: creating the
+> Slack app, and approving access (**Allow** with Sign in with Slack, or
+> **Install** with a token). Prepare everything around them and hand the
+> user one-click links. With **Sign in with Slack** nothing secret is ever
+> copied: the user gives you only the app's public Client ID. With a token
+> instead, **never ask the user to paste it into the chat**: it would land
+> in your context and transcript.
 
 ## Cowork or Claude Desktop: ask Claude to set it up
 
@@ -18,56 +20,62 @@ verifies the download first, then walks you through the install. It is
 not tied to any version, so it works for anyone you send the repo to:
 
 ```text
-Walk me through installing the Slack MCP from
-https://github.com/velesnitski/slk-mcp. Follow docs/INSTALL.md, sections
-"Cowork or Claude Desktop" and "Verify the download".
+Set up the Slack MCP from https://github.com/velesnitski/slk-mcp for me
+with "Sign in with Slack". Follow docs/INSTALL.md, sections "Cowork or
+Claude Desktop" and "Verify the download". Do every step you can yourself;
+leave me only the clicks that need me.
 
-Rules: don't install anything yourself, never ask for my Slack token,
-keep it out of the chat.
+Rules: never ask for a Slack token and never handle one – with sign-in
+there is none to copy. The Client ID is public; I may paste it here.
 
 1. Download the latest slk-mcp.mcpb and SHA256SUMS, check the SHA-256,
-   and show me the bundle contents and manifest. If no folder of mine is
-   connected, give me a download link instead.
-2. Check build provenance (gh attestation verify, or the GitHub API
-   route). If the sandbox can't, give me the exact command for my
-   terminal, the hash to expect, and the commit the release tag should
-   point to.
-3. Ask whether I want the full or read-only app (suggest read-only), then
-   give the matching "Create the Slack app" link and the clicks in Slack.
-4. Tell me how to open the .mcpb and what to put in the form: I paste the
-   token myself, tick Read-only if chosen, and set the locale only if I
-   want US formats (en-US).
-5. I'll start a new task and ask for my unread Slack messages. If it
-   fails, check Settings → Extensions, the + menu, and that I used the
-   User (xoxp-) token, then the guide's troubleshooting table.
+   show me the bundle contents and manifest, and verify build provenance
+   (gh attestation verify, or the GitHub API route). If the sandbox
+   can't, give me the exact command for my terminal, the hash to expect
+   and the commit the release tag should point to. Save the file to my
+   folder if one is connected, otherwise give me the download link.
+2. Ask whether I want the full or read-only app (suggest read-only) and
+   give me the matching "Sign in with Slack" create-app link. I click
+   Create, then copy the Client ID from Basic Information.
+3. Tell me to open the .mcpb, click Install, paste the Client ID into
+   "Slack app Client ID", leave "Slack user token" empty, tick Read-only
+   if chosen, and set the locale only for US formats (en-US).
+4. Tell me to start a new task and ask for my unread Slack messages. The
+   first time, a browser tab opens: I click Allow, then ask again.
+5. If it fails, check Settings → Extensions, the + menu, the Client ID,
+   and the guide's troubleshooting table.
 
 End with a one-line verdict on whether the file checked out.
 ```
 
 **Agent, in Cowork or Desktop:** you cannot install an extension into the
-app, click buttons in Slack, or read the token, and you must not ask for
-it. Do this, in order:
+app or click in Slack for the user. With sign-in there is no token to
+handle; never ask for one. Do this, in order:
 
-1. Ask whether the user wants the **full** or the **read-only** app
-   (read-only if unsure).
-2. Give the matching **Create the Slack app** link from step 3 below and
-   the four clicks under *Person* there (pick workspace → Create →
-   Install → copy the User OAuth Token). Tell them to keep the token on
-   the clipboard and not paste it into the chat.
-3. If you can write files to the user's folder, download
-   `https://github.com/velesnitski/slk-mcp/releases/latest/download/slk-mcp.mcpb`
-   there and tell them to open it from Finder or Explorer. Otherwise give
-   them that link to download and open. If you can run commands, verify
-   it first (see *Verify the download* below) and tell the user the result.
-4. The app shows an install dialog with a form: **Install**, then paste
-   the token into *Slack user token*; for read-only tick *Read-only*; for
-   US dates set *Date and time format* to `en-US`.
-5. Ask them to start a **new** task or chat (tools load at start) and
-   request *"summarise my unread Slack messages"*. Use the troubleshooting
-   table in step 5 if it fails.
+1. Fetch and verify the `.mcpb` (see *Verify the download* below). Save it
+   to the user's folder if you can write there, otherwise give the link
+   `https://github.com/velesnitski/slk-mcp/releases/latest/download/slk-mcp.mcpb`.
+2. Ask whether the user wants the **full** or the **read-only** app
+   (read-only if unsure) and give the matching **Sign in with Slack**
+   link from step 3 below. They pick the workspace and click **Create**;
+   they do **not** click Install. Then **Basic Information → App
+   Credentials → Client ID**: they may paste it to you – it is public –
+   and you can check it looks like digits, a dot and digits.
+3. They open the `.mcpb` → **Install** → paste the Client ID into *Slack
+   app Client ID*, leave *Slack user token* empty, tick *Read-only* if
+   chosen, *Date and time format* `en-US` only for US formats.
+4. In a **new** task they ask *"summarise my unread Slack messages"*. The
+   first call opens a browser tab with Slack's consent page; they click
+   **Allow**, come back and ask again. The token goes straight into the
+   system credential store and renews itself.
+5. If it fails, use the troubleshooting table in step 5.
 
-Total for the person: one link, four clicks in Slack, one file to open,
-one paste.
+Total for the person: one link, **Create**, copy the Client ID, open one
+file, paste the Client ID, **Allow**. Nothing secret is copied.
+
+Prefer a token instead (no PKCE app)? Use the *Create the Slack app*
+links in step 3, click **Install**, and paste the **User OAuth Token**
+into *Slack user token* in the form – never into the chat.
 
 ## What you end up with
 
@@ -122,6 +130,22 @@ means: [Slack scopes reference](https://docs.slack.dev/reference/scopes).
 
 - [**Create the Slack app – full tool set**](https://api.slack.com/apps?new_app=1&manifest_yaml=display_information%3A%0A%20%20name%3A%20slk-mcp%0A%20%20description%3A%20Personal%20Slack%20MCP%20server%20-%20unread%20digests%2C%20commitments%2C%20search%2C%20posting.%0A%20%20background_color%3A%20%22%232c2d30%22%0Aoauth_config%3A%0A%20%20scopes%3A%0A%20%20%20%20user%3A%0A%20%20%20%20%20%20-%20channels%3Ahistory%0A%20%20%20%20%20%20-%20channels%3Aread%0A%20%20%20%20%20%20-%20groups%3Ahistory%0A%20%20%20%20%20%20-%20groups%3Aread%0A%20%20%20%20%20%20-%20im%3Ahistory%0A%20%20%20%20%20%20-%20im%3Aread%0A%20%20%20%20%20%20-%20mpim%3Ahistory%0A%20%20%20%20%20%20-%20mpim%3Aread%0A%20%20%20%20%20%20-%20channels%3Awrite%0A%20%20%20%20%20%20-%20groups%3Awrite%0A%20%20%20%20%20%20-%20im%3Awrite%0A%20%20%20%20%20%20-%20mpim%3Awrite%0A%20%20%20%20%20%20-%20users%3Aread%0A%20%20%20%20%20%20-%20users%3Aread.email%0A%20%20%20%20%20%20-%20search%3Aread%0A%20%20%20%20%20%20-%20files%3Aread%0A%20%20%20%20%20%20-%20reactions%3Aread%0A%20%20%20%20%20%20-%20reactions%3Awrite%0A%20%20%20%20%20%20-%20canvases%3Aread%0A%20%20%20%20%20%20-%20canvases%3Awrite%0A%20%20%20%20%20%20-%20lists%3Aread%0A%20%20%20%20%20%20-%20usergroups%3Aread%0A%20%20%20%20%20%20-%20usergroups%3Awrite%0A%20%20%20%20%20%20-%20chat%3Awrite%0A%20%20%20%20%20%20-%20users.profile%3Awrite%0A%20%20%20%20%20%20-%20users%3Awrite%0A%20%20%20%20%20%20-%20dnd%3Awrite%0Asettings%3A%0A%20%20org_deploy_enabled%3A%20false%0A%20%20socket_mode_enabled%3A%20false%0A%20%20token_rotation_enabled%3A%20false%0A)
 - [**Create the Slack app – read-only**](https://api.slack.com/apps?new_app=1&manifest_yaml=display_information%3A%0A%20%20name%3A%20slk-mcp%20%28read-only%29%0A%20%20description%3A%20Personal%20Slack%20MCP%20server%20-%20read-only%20digests%2C%20search%20and%20commitments.%0A%20%20background_color%3A%20%22%232c2d30%22%0Aoauth_config%3A%0A%20%20scopes%3A%0A%20%20%20%20user%3A%0A%20%20%20%20%20%20-%20channels%3Ahistory%0A%20%20%20%20%20%20-%20channels%3Aread%0A%20%20%20%20%20%20-%20groups%3Ahistory%0A%20%20%20%20%20%20-%20groups%3Aread%0A%20%20%20%20%20%20-%20im%3Ahistory%0A%20%20%20%20%20%20-%20im%3Aread%0A%20%20%20%20%20%20-%20mpim%3Ahistory%0A%20%20%20%20%20%20-%20mpim%3Aread%0A%20%20%20%20%20%20-%20users%3Aread%0A%20%20%20%20%20%20-%20users%3Aread.email%0A%20%20%20%20%20%20-%20search%3Aread%0A%20%20%20%20%20%20-%20files%3Aread%0A%20%20%20%20%20%20-%20reactions%3Aread%0A%20%20%20%20%20%20-%20canvases%3Aread%0A%20%20%20%20%20%20-%20lists%3Aread%0A%20%20%20%20%20%20-%20usergroups%3Aread%0A%20%20%20%20%20%20-%20im%3Awrite%0Asettings%3A%0A%20%20org_deploy_enabled%3A%20false%0A%20%20socket_mode_enabled%3A%20false%0A%20%20token_rotation_enabled%3A%20false%0A)
+
+**Sign in with Slack** (Claude Desktop, Cowork, or `slk-mcp login` in a
+terminal; ADR 159). These apps have PKCE on and a `localhost` redirect:
+after **Create**, copy the **Client ID** (Basic Information → App
+Credentials) – it is public – instead of installing and copying a token.
+Slack cannot turn PKCE off on that app again without its support team;
+it only affects this app. Sign-in tokens rotate (12 hours, refresh token
+valid 30 days) and slk-mcp renews them; after 30 days unused it asks you
+to sign in again.
+
+- [**Sign in with Slack – full tool set**](https://api.slack.com/apps?new_app=1&manifest_yaml=display_information%3A%0A%20%20name%3A%20slk-mcp%20sign-in%0A%20%20description%3A%20Personal%20Slack%20MCP%20server%20-%20unread%20digests%2C%20commitments%2C%20search%2C%20posting.%0A%20%20background_color%3A%20%22%232c2d30%22%0Aoauth_config%3A%0A%20%20redirect_urls%3A%0A%20%20%20%20-%20http%3A%2F%2Flocalhost%2Fslk-mcp%2Fcallback%0A%20%20pkce_enabled%3A%20true%0A%20%20scopes%3A%0A%20%20%20%20user%3A%0A%20%20%20%20%20%20-%20channels%3Ahistory%0A%20%20%20%20%20%20-%20channels%3Aread%0A%20%20%20%20%20%20-%20groups%3Ahistory%0A%20%20%20%20%20%20-%20groups%3Aread%0A%20%20%20%20%20%20-%20im%3Ahistory%0A%20%20%20%20%20%20-%20im%3Aread%0A%20%20%20%20%20%20-%20mpim%3Ahistory%0A%20%20%20%20%20%20-%20mpim%3Aread%0A%20%20%20%20%20%20-%20channels%3Awrite%0A%20%20%20%20%20%20-%20groups%3Awrite%0A%20%20%20%20%20%20-%20im%3Awrite%0A%20%20%20%20%20%20-%20mpim%3Awrite%0A%20%20%20%20%20%20-%20users%3Aread%0A%20%20%20%20%20%20-%20users%3Aread.email%0A%20%20%20%20%20%20-%20search%3Aread%0A%20%20%20%20%20%20-%20files%3Aread%0A%20%20%20%20%20%20-%20reactions%3Aread%0A%20%20%20%20%20%20-%20reactions%3Awrite%0A%20%20%20%20%20%20-%20canvases%3Aread%0A%20%20%20%20%20%20-%20canvases%3Awrite%0A%20%20%20%20%20%20-%20lists%3Aread%0A%20%20%20%20%20%20-%20usergroups%3Aread%0A%20%20%20%20%20%20-%20usergroups%3Awrite%0A%20%20%20%20%20%20-%20chat%3Awrite%0A%20%20%20%20%20%20-%20users.profile%3Awrite%0A%20%20%20%20%20%20-%20users%3Awrite%0A%20%20%20%20%20%20-%20dnd%3Awrite%0Asettings%3A%0A%20%20org_deploy_enabled%3A%20false%0A%20%20socket_mode_enabled%3A%20false%0A%20%20token_rotation_enabled%3A%20true%0A)
+- [**Sign in with Slack – read-only**](https://api.slack.com/apps?new_app=1&manifest_yaml=display_information%3A%0A%20%20name%3A%20slk-mcp%20sign-in%20%28read-only%29%0A%20%20description%3A%20Personal%20Slack%20MCP%20server%20-%20read-only%20digests%2C%20search%20and%20commitments.%0A%20%20background_color%3A%20%22%232c2d30%22%0Aoauth_config%3A%0A%20%20redirect_urls%3A%0A%20%20%20%20-%20http%3A%2F%2Flocalhost%2Fslk-mcp%2Fcallback%0A%20%20pkce_enabled%3A%20true%0A%20%20scopes%3A%0A%20%20%20%20user%3A%0A%20%20%20%20%20%20-%20channels%3Ahistory%0A%20%20%20%20%20%20-%20channels%3Aread%0A%20%20%20%20%20%20-%20groups%3Ahistory%0A%20%20%20%20%20%20-%20groups%3Aread%0A%20%20%20%20%20%20-%20im%3Ahistory%0A%20%20%20%20%20%20-%20im%3Aread%0A%20%20%20%20%20%20-%20mpim%3Ahistory%0A%20%20%20%20%20%20-%20mpim%3Aread%0A%20%20%20%20%20%20-%20users%3Aread%0A%20%20%20%20%20%20-%20users%3Aread.email%0A%20%20%20%20%20%20-%20search%3Aread%0A%20%20%20%20%20%20-%20files%3Aread%0A%20%20%20%20%20%20-%20reactions%3Aread%0A%20%20%20%20%20%20-%20canvases%3Aread%0A%20%20%20%20%20%20-%20lists%3Aread%0A%20%20%20%20%20%20-%20usergroups%3Aread%0A%20%20%20%20%20%20-%20im%3Awrite%0Asettings%3A%0A%20%20org_deploy_enabled%3A%20false%0A%20%20socket_mode_enabled%3A%20false%0A%20%20token_rotation_enabled%3A%20true%0A)
+
+In a terminal (Claude Code): `SLACK_CLIENT_ID=<id> slk-mcp login` opens
+the consent page and stores the token; then register the server with
+`-e SLACK_CLIENT_ID=<id>` instead of a token. `slk-mcp logout` removes it.
 
 These links are the manifests above with comments removed; a test
 (`manifest_link_test.go`) fails if they drift. To regenerate:
@@ -300,6 +324,9 @@ your Slack token. Use the desktop extension.
 | A tool says `missing_scope` and names a scope | The app was created from an older or read-only manifest | Step 6 |
 | Unread or mention tools are missing | Only a bot token is set | Set `SLACK_USER_TOKEN` |
 | Server not listed after adding | Client not restarted | Restart it |
+| Sign-in: Slack says `redirect_uri did not match` | The app was made from a token manifest, not a sign-in one | Create the app from a **Sign in with Slack** link (step 3) and use its Client ID |
+| Sign-in: no browser tab opened | Headless machine, or the browser is blocked | Run `slk-mcp login` in a terminal; it prints the link to open |
+| Sign-in: asked to approve again | 30 days without use, or access revoked in Slack | Click **Allow** again; the new token is stored |
 | Desktop/Cowork: no Slack tools in the chat or task | Extension disabled, or off for this task | **Settings → Extensions**: enable slk-mcp; in Cowork, switch it on in the task's **+** menu; start a new task |
 | Desktop/Cowork: `invalid_auth` | The Bot token (`xoxb-`) was pasted into the form | **Settings → Extensions → slk-mcp → Configure**: paste the **User** OAuth Token (`xoxp-`) |
 | `transcribe_audio` returns a file path and a hint | whisper.cpp / ffmpeg not installed | [Voice notes](../README.md#how-to-transcribe-voice-messages) |
