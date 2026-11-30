@@ -17,6 +17,7 @@ type lexicon struct {
 	polite   []string // politeness removed before judging a redirect
 	redirect []string // "ask X instead"; group 1 is the target
 	self     []string // targets that point back at the writer
+	noAction []string // the writer says nothing is owed: FYI (ADR 161)
 }
 
 var lexicons = []lexicon{lexRU, lexEN}

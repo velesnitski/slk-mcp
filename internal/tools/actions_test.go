@@ -174,9 +174,18 @@ func TestRunMyActions_ReadsSeveralSearchPages(t *testing.T) {
 		pages[strconv.Itoa(p)] = hits
 	}
 	empty := `{"ok":true,"messages":{"matches":[],"total":0,"paging":{"pages":0}}}`
+	var dayQueries int
+	stillFull := false
 	f.OnFunc("search.messages", func(r *http.Request) string {
-		if !strings.Contains(r.Form.Get("query"), "from:me") {
+		q := r.Form.Get("query")
+		if !strings.Contains(q, "from:me") {
 			return empty
+		}
+		if strings.Contains(q, "on:") {
+			dayQueries++
+			if !stillFull {
+				return empty
+			}
 		}
 		page := r.Form.Get("page")
 		if page == "" {
@@ -189,12 +198,23 @@ func TestRunMyActions_ReadsSeveralSearchPages(t *testing.T) {
 	})
 	h := uaHub(t, f)
 	out := resultText(h.runMyActions(context.Background(), actionDefaults(), ""))
-	if n := f.CountOf("search.messages"); n != searchPages+2 {
-		t.Fatalf("search.messages called %d times, want %d pages of from:me + 2 mention queries", n, searchPages)
+	if n := f.CountOf("search.messages") - dayQueries; n != searchPages+2 {
+		t.Fatalf("search.messages called %d times outside day slices, want %d pages of from:me + 2 mention queries", n, searchPages+2)
 	}
-	// The note says how far back the truncated search actually reached.
+	// ADR 161: a capped window is re-read one day at a time; once the days
+	// are read, the output no longer claims the window is incomplete.
+	if dayQueries == 0 {
+		t.Fatal("a capped from:me search must be re-read by day (on:YYYY-MM-DD)")
+	}
+	if strings.Contains(out, "search page limit") {
+		t.Fatalf("the day slices filled the window, so no truncation note:\n%s", out)
+	}
+
+	// A day that is itself full keeps the note.
+	stillFull = true
+	out = resultText(h.runMyActions(context.Background(), actionDefaults(), ""))
 	if !strings.Contains(out, "search page limit") || !strings.Contains(out, "your messages only since ") {
-		t.Fatalf("300 own messages still fill the window, and the output says so:\n%s", out)
+		t.Fatalf("a full day still reports the limit:\n%s", out)
 	}
 }
 

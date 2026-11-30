@@ -304,6 +304,11 @@ func dmHit(ch goslack.Channel, m goslack.Message, threadRoot string) goslack.Sea
 	hit.Timestamp = m.Timestamp
 	hit.Channel.ID = ch.ID
 	hit.Channel.Name = ch.Name
+	if hit.Channel.Name == "" && ch.IsIM {
+		// Search names a DM by its counterpart's user ID; do the same so
+		// the label resolves to the person (ADR 161).
+		hit.Channel.Name = ch.User
+	}
 	pl := "https://slack.com/archives/" + ch.ID + "/p" + strings.Replace(m.Timestamp, ".", "", 1)
 	if threadRoot != "" {
 		pl += "?thread_ts=" + threadRoot

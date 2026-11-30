@@ -104,8 +104,20 @@ func DetectLogChannel(cu *slack.ChannelUnread) bool {
 	if len(cu.Messages) == 0 {
 		return false
 	}
+	// In a 1:1 DM only the other side's messages say whether it is a feed
+	// (a calendar or alert bot). The operator's own messages posted
+	// through an app carry a bot_id too, and made a DM with a person whose
+	// latest lines were the operator's release notes render as a log
+	// (ADR 161).
+	peer := ""
+	if cu.Channel.IsIM {
+		peer = cu.Channel.User
+	}
 	botCount := 0
 	for _, m := range cu.Messages {
+		if peer != "" && m.User != "" && m.User != peer {
+			continue
+		}
 		if isBotMessage(m) {
 			botCount++
 		}

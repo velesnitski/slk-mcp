@@ -127,3 +127,37 @@ func TestLexiconsComplete(t *testing.T) {
 		}
 	}
 }
+
+// ADR 161: explicit "nothing is owed" and prohibitions are not requests;
+// real requests next to them still are.
+func TestNoActionAndProhibitions(t *testing.T) {
+	none := []struct {
+		text string
+		own  bool
+	}{
+		{"v2 is released and installed. Nothing from you is waiting on us; the docs need the new key.", true},
+		{"No actions need! FYI tomorrow I have a meeting, please keep it in mind", false},
+		{"ничего делать не нужно, просто держу в курсе, посмотри при случае", false},
+		{"Игорь, не занимайся вайбкодингом за рулем пж", true},
+		{"please don't merge it today", true},
+	}
+	for _, c := range none {
+		if got := Classify(c.text, c.own, true, false); got != None {
+			t.Errorf("Classify(%q) = %v, want none", c.text, got)
+		}
+	}
+	still := []struct {
+		text string
+		want Kind
+	}{
+		{"FYI: посмотри отчёт до пятницы пж", Waiting},
+		{"не могли бы посмотреть пж", Waiting},
+		{"не трогай прод пж и пришли статус", Waiting},
+		{"don't merge yet, can you review it first?", Waiting},
+	}
+	for _, c := range still {
+		if got := Classify(c.text, true, true, false); got != c.want {
+			t.Errorf("Classify(%q) = %v, want %v", c.text, got, c.want)
+		}
+	}
+}

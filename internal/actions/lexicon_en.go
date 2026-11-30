@@ -38,4 +38,9 @@ var lexEN = lexicon{
 		`(?:ask|ping|reach out to|talk to|check with|contact|go to)\s+(?:the\s+)?(\S+)`,
 	},
 	self: []string{`me`, `us`, `myself`},
+	noAction: []string{
+		`no action (?:is )?(?:needed|required)`, `no actions? needs?`,
+		`nothing (?:from you )?is waiting`, `nothing (?:is )?needed from you`, `no need to (?:reply|respond|answer)`,
+		`no reply needed`,
+	},
 }

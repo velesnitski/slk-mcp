@@ -1024,8 +1024,19 @@ func (h *Hub) sweepMentions(ctx context.Context, sw *sweep, p mentionParams) (st
 	b.WriteByte('\n')
 	b.WriteString(deadlineNote)
 	shownContext := map[string]struct{}{}
+	// Resolve authors without a username and DM counterparts to names.
+	var ids []string
 	for _, m := range matches {
-		b.WriteString(format.SearchResult(m))
+		if m.Username == "" && m.User != "" {
+			ids = append(ids, m.User)
+		}
+		if strings.HasPrefix(m.Channel.ID, "D") && m.Channel.Name != "" {
+			ids = append(ids, m.Channel.Name)
+		}
+	}
+	names := h.Users().NamesFor(ctx, ids)
+	for _, m := range matches {
+		b.WriteString(format.SearchResultNamed(m, names))
 		b.WriteByte('\n')
 		if p.withContext && m.Channel.ID != "" {
 			before, after := h.fetchMentionContext(ctx, m.Channel.ID, m.Timestamp, p.ctxN)

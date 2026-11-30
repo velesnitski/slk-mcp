@@ -1426,7 +1426,21 @@ func searchResultLine(m goslack.SearchMessage, fullText bool, names map[string]s
 	if !t.IsZero() {
 		when = t.Format("2006-01-02 15:04")
 	}
-	return fmt.Sprintf("- %s %s (%s) %s", SearchChannelLabel(m.Channel, names), when, m.Username, body)
+	author := m.Username
+	if author == "" {
+		// A DM message read from history has no username, only an ID.
+		author = names[m.User]
+	}
+	if author == "" {
+		author = m.User
+	}
+	return fmt.Sprintf("- %s %s (%s) %s", SearchChannelLabel(m.Channel, names), when, author, body)
+}
+
+// SearchResultNamed is SearchResult with user IDs resolved to names, for
+// the author and for a DM's counterpart (ADR 161).
+func SearchResultNamed(m goslack.SearchMessage, names map[string]string) string {
+	return searchResultLine(m, false, names)
 }
 
 // SearchChannelLabel names the conversation a hit came from. Slack

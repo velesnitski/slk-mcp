@@ -142,6 +142,32 @@ func TestDetectLogChannel_BotMajority(t *testing.T) {
 	}
 }
 
+// ADR 161: a DM with a person is never a feed, even when its newest
+// lines are the operator's own app-posted messages; a DM with a bot is.
+func TestDetectLogChannel_DMWithPerson(t *testing.T) {
+	appPost := func(text string) goslack.Message {
+		m := botMsg(text)
+		m.User = "USELF"
+		return m
+	}
+	person := mkChannelUnread("", []goslack.Message{
+		appPost("v1 is released"), appPost("v2 is released"), appPost("v3 is released"), appPost("v4 is released"),
+	}, nil)
+	person.Channel.IsIM, person.Channel.User = true, "UPEER"
+	if DetectLogChannel(person) {
+		t.Fatal("a DM with a person must not render as a log")
+	}
+
+	botDM := mkChannelUnread("", []goslack.Message{botMsg("Today"), botMsg("Tomorrow"), botMsg("Later")}, nil)
+	botDM.Channel.IsIM, botDM.Channel.User = true, "UBOT"
+	for i := range botDM.Messages {
+		botDM.Messages[i].User = "UBOT"
+	}
+	if !DetectLogChannel(botDM) {
+		t.Fatal("a DM with a bot is still a feed")
+	}
+}
+
 func TestDetectLogChannel_BelowBotThreshold(t *testing.T) {
 	cu := mkChannelUnread("general", []goslack.Message{
 		botMsg("notification"),

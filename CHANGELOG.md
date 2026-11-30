@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.88.1] - 2026-11-30
+
+### Fixed
+
+- **A DM with a person is never shown as a log feed**, even when its
+  newest lines are your own app-posted messages; a DM with a bot still is.
+- **get_mentions names people**: DM messages read from history no longer
+  show an empty author or a raw user ID.
+- **"Nothing is owed" is not a request.** "Nothing from you is waiting",
+  "no action needed", "ничего делать не нужно" close nothing and open
+  nothing; a prohibition with only "pls" ("не занимайся … пж", "please
+  don't merge") no longer waits for a reply.
+- **No more silent 500-hit cap.** get_my_actions re-reads a capped search
+  one day at a time, so the start of the week is no longer lost (ADR 161).
+
+### Changed
+
+- slack-go v0.36.0.
+
 ## [1.88.0] - 2026-11-29
 
 ### Added

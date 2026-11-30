@@ -85,11 +85,16 @@ func Classify(text string, own, addressed, dated bool) Kind {
 	if t == "" {
 		return None
 	}
+	// "FYI", "nothing from you is waiting": the writer says nothing is
+	// owed, whatever request-like words the rest contains (ADR 161).
+	if noActionRe.MatchString(t) {
+		return None
+	}
 	if own {
 		if absenceRe.MatchString(t) {
 			return None // "возьму полдня больничного" takes time off, owes nothing
 		}
-		if addressed && requestRe.MatchString(t) && !onlyRedirect(t) {
+		if addressed && requestRe.MatchString(t) && !onlyRedirect(t) && !onlyDont(t) {
 			return Waiting
 		}
 		if promiseRe.MatchString(t) {
@@ -138,6 +143,19 @@ func onlyRedirect(t string) bool {
 	rest = politeRe.ReplaceAllString(rest, " ")
 	// A question ("can you check with legal?") expects the answer back.
 	return !requestRe.MatchString(rest) && !strings.Contains(t, "?")
+}
+
+// onlyDont reports whether the operator's request only asks someone not
+// to do something ("не занимайся этим за рулём пж", "please don't push
+// today"): with no other request word and no question there is nothing
+// to wait for (ADR 161).
+func onlyDont(t string) bool {
+	if !negImperativeRe.MatchString(t) || strings.Contains(t, "?") {
+		return false
+	}
+	rest := negImperativeRe.ReplaceAllString(t, " ")
+	rest = politeRe.ReplaceAllString(rest, " ")
+	return !requestRe.MatchString(rest)
 }
 
 // Done reports whether a follow-up message says the work is finished.
@@ -428,14 +446,20 @@ func words(alts ...string) *regexp.Regexp {
 }
 
 var (
-	promiseRe = join(func(l lexicon) []string { return l.promise })
-	requestRe = join(func(l lexicon) []string { return l.request })
-	doneRe    = join(func(l lexicon) []string { return l.done })
-	ackRe     = join(func(l lexicon) []string { return l.ack })
-	absenceRe = join(func(l lexicon) []string { return l.absence })
-	thanksRe  = join(func(l lexicon) []string { return l.thanks })
-	urgentRe  = join(func(l lexicon) []string { return l.urgent })
-	politeRe  = join(func(l lexicon) []string { return l.polite })
+	promiseRe  = join(func(l lexicon) []string { return l.promise })
+	requestRe  = join(func(l lexicon) []string { return l.request })
+	doneRe     = join(func(l lexicon) []string { return l.done })
+	ackRe      = join(func(l lexicon) []string { return l.ack })
+	absenceRe  = join(func(l lexicon) []string { return l.absence })
+	thanksRe   = join(func(l lexicon) []string { return l.thanks })
+	urgentRe   = join(func(l lexicon) []string { return l.urgent })
+	politeRe   = join(func(l lexicon) []string { return l.polite })
+	noActionRe = join(func(l lexicon) []string { return l.noAction })
+	// negImperativeRe is a negative imperative ("не занимайся", "не
+	// трогай", "не пишите", "don't push"): it asks someone not to do
+	// something, which nobody answers. The bare "-и" ending is left out:
+	// "не могли бы", "не пришли" are not prohibitions.
+	negImperativeRe = regexp.MustCompile(wb + `не\s+\p{L}+(?:йся|йтесь|ись|итесь|й|йте|ите)` + web + `|` + wb + `(?:don'?t|do not|never)\s+\p{L}+`)
 	// redirectRes send someone to another person or team; group 1 is the
 	// target, checked against selfTargetRe.
 	redirectRes  = redirects()

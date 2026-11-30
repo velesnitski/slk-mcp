@@ -212,6 +212,14 @@ func (h *Hub) myActions(ctx context.Context, sw *sweep, p actionParams) (string,
 			return "", nil, e
 		}
 	}
+	// A query that filled every page lost the start of the window: re-read
+	// the missing days one at a time (ADR 161).
+	capped := make([]bool, len(hits))
+	for i, q := range queries {
+		if len(hits[i]) >= searchPageMax*searchPages && !sw.incomplete() {
+			hits[i], capped[i] = h.fillByDay(ctx, sw, q, after, hits[i], i)
+		}
+	}
 	var toMe []goslack.SearchMessage
 	for _, hs := range hits[1:] {
 		toMe = mergeSearchHits(toMe, hs)
@@ -233,7 +241,7 @@ func (h *Hub) myActions(ctx context.Context, sw *sweep, p actionParams) (string,
 
 	var truncated []string
 	for i, hs := range hits {
-		if len(hs) < searchPageMax*searchPages {
+		if !capped[i] {
 			continue
 		}
 		what := "messages to you"
@@ -243,6 +251,36 @@ func (h *Hub) myActions(ctx context.Context, sw *sweep, p actionParams) (string,
 		truncated = append(truncated, fmt.Sprintf("%s only since %s", what, stampLabel(oldestHit(hs), p.order)))
 	}
 	return h.renderActions(ctx, items, p, selfID, truncated) + sw.note(false), items, nil
+}
+
+// fillByDay re-reads a capped "… after:<date>" query one day at a time,
+// from the day after `after` up to the day of the oldest hit it got, and
+// merges the hits. It reports whether a single day was still capped, so
+// the output can still say the window is incomplete.
+func (h *Hub) fillByDay(ctx context.Context, sw *sweep, q, after string, got []goslack.SearchMessage, idx int) ([]goslack.SearchMessage, bool) {
+	start, err := time.Parse("2006-01-02", after)
+	oldest := oldestHit(got)
+	if err != nil || oldest.IsZero() || !strings.Contains(q, "after:"+after) {
+		return got, true
+	}
+	last := time.Date(oldest.Year(), oldest.Month(), oldest.Day(), 0, 0, 0, 0, time.UTC)
+	stillCapped := false
+	for d := start.AddDate(0, 0, 1); !d.After(last); d = d.AddDate(0, 0, 1) {
+		dq := strings.Replace(q, "after:"+after, "on:"+d.Format("2006-01-02"), 1)
+		var day []goslack.SearchMessage
+		if err := sw.run(fmt.Sprintf("search-%d-%s", idx+1, d.Format("0102")), func(c context.Context) error {
+			r, e := h.Search().MessagesPages(c, dq, searchPageMax, searchPages)
+			day = r
+			return e
+		}); err != nil {
+			return got, true
+		}
+		if len(day) >= searchPageMax*searchPages {
+			stillCapped = true
+		}
+		got = mergeSearchHits(got, day)
+	}
+	return got, stillCapped
 }
 
 // searchPageMax is the most hits one search.messages page returns, and
