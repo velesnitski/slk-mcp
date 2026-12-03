@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.89.0] - 2026-12-03
+
+### Fixed
+
+- **A shared message is read in full on a single read.** get_message and
+  get_thread expand a forwarded or shared message – its text, every
+  field and the block text – instead of a "(+N chars)" preview, up to
+  4000 characters with a "[truncated at N of M chars]" footer beyond
+  that. A share from a conversation you cannot open is labelled
+  "↪ shared from a private conversation – no source link". Digests keep
+  the short preview (ADR 162).
+- **search_messages shows the shared text it matched.** When the
+  searched words sit in a message shared into a hit, the hit gets a
+  "↪" line with the matching excerpt, labelled when its source cannot
+  be opened.
+- **`from:` takes display names.** `from:@Display Name`, `from:Real Name`
+  and `from:"Full Name"` are resolved to the person's user id before
+  searching; a name two people share is reported with the candidates,
+  an unknown one with a note.
+- A token refresh stamps the new expiry with the caller's clock.
+
 ## [1.88.1] - 2026-11-30
 
 ### Fixed

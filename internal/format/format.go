@@ -686,8 +686,14 @@ func attachmentText(a goslack.Attachment) []string {
 // rather than a bot card or a URL preview. Slack points those at the
 // original with a from_url permalink under /archives/ and stamps the
 // original's ts; a bot card may set ts or author_name, but not a
-// permalink. Pure.
+// permalink. Slack also flags a shared message is_share (or
+// is_msg_unfurl) – the only mark a share from a conversation the reader
+// cannot open may carry, since it can come without a permalink (ADR 162).
+// Pure.
 func IsForwardedAttachment(a goslack.Attachment) bool {
+	if a.IsShare || a.IsMsgUnfurl {
+		return true
+	}
 	return strings.TrimSpace(a.Ts.String()) != "" && strings.Contains(a.FromURL, "/archives/")
 }
 

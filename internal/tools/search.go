@@ -20,7 +20,7 @@ func (h *Hub) registerSearchTools(s *server.MCPServer) {
 	h.register(s,
 		toolDef{
 			Name:        "search_messages",
-			Description: "Workspace search (Slack syntax: from:@user, in:#channel, has:link, before:/after:DATE). Each hit includes thread_ts + permalink so callers can chain into get_thread. A hit is an ISOLATED message — pass with_context=true to inline the surrounding messages so it can be read in context (a `from:@user` search never shows the other side of the conversation).",
+			Description: "Workspace search (Slack syntax: from:@user, in:#channel, has:link, before:/after:DATE). from: takes a handle, display name or real name (from:@\"Full Name\" for one with spaces) and is resolved to the person's user id; an ambiguous name is reported with its candidates. A hit whose words matched only a message shared into it shows that text on a ↪ line. Each hit includes thread_ts + permalink so callers can chain into get_thread. A hit is an ISOLATED message — pass with_context=true to inline the surrounding messages so it can be read in context (a `from:@user` search never shows the other side of the conversation).",
 			Opts: []mcp.ToolOption{
 				mcp.WithString("query", mcp.Required(), mcp.Description("Slack search query")),
 				mcp.WithNumber("limit", mcp.Description("Max hits (default: 20)")),
@@ -57,21 +57,48 @@ func (h *Hub) handleSearchMessages(ctx context.Context, req mcp.CallToolRequest)
 	withContext := req.GetBool("with_context", false)
 	ctxN := int(req.GetFloat("context_messages", 3))
 
+	// from:@Display Name → from:<@U…>: Slack's from: knows handles only
+	// (ADR 162). The roster is read only when the query has such a filter.
+	var notes []string
+	if hasFromFilter(q) {
+		if users, uerr := scoped.Users().List(ctx); uerr != nil {
+			notes = append(notes, "from: names not resolved, the user list could not be read: "+uerr.Error())
+		} else {
+			q, notes = rewriteFromFilters(q, users)
+		}
+	}
+	noteBlock := ""
+	for _, n := range notes {
+		noteBlock += "note: " + n + "\n"
+	}
+
 	matches, err := scoped.Search().Messages(ctx, q, limit)
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(noteBlock + err.Error()), nil
 	}
 	if len(matches) == 0 {
-		return mcp.NewToolResultText(fmt.Sprintf("no hits for: %s", q)), nil
+		return mcp.NewToolResultText(fmt.Sprintf("%sno hits for: %s", noteBlock, q)), nil
 	}
 
 	var b strings.Builder
+	b.WriteString(noteBlock)
 	fmt.Fprintf(&b, "%d hits for: %s\n", len(matches), q)
 	dmNames := scoped.Users().NamesFor(ctx, dmCounterparts(matches))
 	shown := map[string]struct{}{}
+	terms := searchTerms(q)
+	excerptLimit := searchSharedExcerpt
+	if fullText {
+		excerptLimit = 0
+	}
 	for _, m := range matches {
 		b.WriteString(format.SearchResultExt(m, fullText, dmNames))
 		b.WriteByte('\n')
+		// The searched words may sit only in a message shared into this
+		// hit – from a conversation the reader cannot open. Show them,
+		// labelled, from the hit itself: no extra API call (ADR 162).
+		if sm := format.SharedMatch(m.Attachments, terms, dmNames, excerptLimit); sm != "" {
+			b.WriteString("\t" + sm + "\n")
+		}
 		// Reuse the get_mentions context machinery: a search hit is one
 		// isolated message, and interpreting it (especially a from:@user
 		// hit) usually needs the surrounding turns — the failure mode this
@@ -85,6 +112,10 @@ func (h *Hub) handleSearchMessages(ctx context.Context, req mcp.CallToolRequest)
 	}
 	return mcp.NewToolResultText(strings.TrimRight(b.String(), "\n")), nil
 }
+
+// searchSharedExcerpt caps, in runes, the excerpt of a shared message a
+// search hit shows when the query matched it; full_text lifts the cap.
+const searchSharedExcerpt = 300
 
 // dmCounterparts collects the user IDs Slack parks in channel.name for
 // DM hits, so they can be resolved to handles for the channel label.

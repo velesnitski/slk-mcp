@@ -123,11 +123,9 @@ func (h *Hub) registerThreadTools(s *server.MCPServer) {
 				}
 				b.WriteByte('\n')
 				for _, m := range replies {
-					if fullText {
-						b.WriteString(format.MessageLineFull(m, users[m.User], users))
-					} else {
-						b.WriteString(format.MessageLine(m, users[m.User], users))
-					}
+					// A shared message is expanded beneath its line, not
+					// previewed: this is a single read (ADR 162).
+					b.WriteString(format.MessageLineExpanded(m, users[m.User], users, fullText))
 					b.WriteByte('\n')
 				}
 				return mcp.NewToolResultText(strings.TrimRight(b.String(), "\n")), nil

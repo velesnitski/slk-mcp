@@ -123,8 +123,10 @@ func exchange(ctx context.Context, hc *http.Client, ep Endpoints, clientID, code
 }
 
 // refresh renews an access token. PKCE apps refresh with the client ID
-// alone. The new refresh token replaces the old one.
-func refresh(ctx context.Context, hc *http.Client, ep Endpoints, old *Token) (*Token, error) {
+// alone. The new refresh token replaces the old one. now stamps the
+// new expiry: the caller's clock, so a Source with an injected clock
+// (tests) does not mix it with the wall clock.
+func refresh(ctx context.Context, hc *http.Client, ep Endpoints, old *Token, now time.Time) (*Token, error) {
 	r, err := post(ctx, hc, ep.Token, url.Values{
 		"client_id":     {old.ClientID},
 		"grant_type":    {"refresh_token"},
@@ -133,7 +135,7 @@ func refresh(ctx context.Context, hc *http.Client, ep Endpoints, old *Token) (*T
 	if err != nil {
 		return nil, err
 	}
-	t, err := r.token(old.ClientID, time.Now())
+	t, err := r.token(old.ClientID, now)
 	if err != nil {
 		return nil, err
 	}

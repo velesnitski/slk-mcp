@@ -76,7 +76,7 @@ func (s *Source) Token(ctx context.Context) (string, error) {
 		return s.tok.AccessToken, nil
 	}
 	if s.tok != nil && s.tok.RefreshToken != "" {
-		t, err := refresh(ctx, s.client(), s.endpoints(), s.tok)
+		t, err := refresh(ctx, s.client(), s.endpoints(), s.tok, s.clock())
 		if err == nil {
 			s.tok = t
 			_ = s.Store.Save(t)

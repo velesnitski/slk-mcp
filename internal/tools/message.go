@@ -313,13 +313,26 @@ func renderFullMessage(msg goslack.Message, parent *goslack.Message, refs map[st
 	// with nothing else told the reader the message was blank when the
 	// digest of the very same message showed its content. Same payload,
 	// two renderers, opposite answers — so this one reads it too.
+	//
+	// A shared message is expanded in full – text, fields, blocks – under
+	// SharedPayloadBudget, whether or not the sharer added a comment: it
+	// is the one place the reader can see it, and a forward from a private
+	// conversation has no source link to follow instead (ADR 162).
+	shared := format.HasShared(msg.Attachments)
 	if strings.TrimSpace(text) == "" {
-		if payload := format.HiddenPayload(msg); payload != "" {
+		payload := format.HiddenPayload(msg)
+		if shared {
+			payload = format.HiddenPayloadOwn(msg)
+		}
+		if payload != "" {
 			fmt.Fprintf(&b, "payload: %s\n", payload)
 		}
 		if origin := format.ForwardedOrigin(msg); origin != "" {
 			fmt.Fprintf(&b, "forwarded from a message at ts=%s — any file it carried belongs to that original, not to this one\n", origin)
 		}
+	}
+	if shared {
+		fmt.Fprintf(&b, "\n%s\n", format.ExpandShared(msg.Attachments, refs, format.SharedPayloadBudget))
 	}
 
 	if len(msg.Files) > 0 {
