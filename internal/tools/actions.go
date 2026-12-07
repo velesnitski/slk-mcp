@@ -630,6 +630,7 @@ func (h *Hub) resolveItems(ctx context.Context, items []*actionItem, selfID stri
 			// answers.
 			it.outcome = actions.AnsweredByOther(it.kind, item, follow, selfID, it.outcome)
 		}
+		it.outcome = actions.SourcedElsewhere(it.kind, item, all, selfID, it.outcome)
 		if oneToOneRequest(it) && it.outcome.Status == actions.Open {
 			it.outcome = peerAnswered(dmMsgs[it.channel()], it, selfID)
 		}
@@ -637,6 +638,48 @@ func (h *Hub) resolveItems(ctx context.Context, items []*actionItem, selfID stri
 			it.outcome = actions.AckedByReaction(item, addressees(it, selfID), selfID, it.outcome)
 		}
 		it.checked = true
+	}
+	h.settleAdds(ctx, items, selfID)
+}
+
+// addMembersLimit bounds the members read per channel to settle an "add
+// @bob" request: past it, a person not seen leaves the item open.
+const addMembersLimit = 1000
+
+// settleAdds marks done the operator's open request to add people to a
+// channel ("could we pls add @alice / @bob") once everyone it mentions is
+// a member (ADR 164). Each channel's members are read once per run; a
+// failed read leaves its items as they were.
+func (h *Hub) settleAdds(ctx context.Context, items []*actionItem, selfID string) {
+	members := map[string]map[string]bool{}
+	for _, it := range items {
+		if it.kind != actions.Waiting || it.dm || it.outcome.Status.IsClosed() || !actions.AsksToAdd(it.hit.Text) {
+			continue
+		}
+		who := addressees(it, selfID)
+		if len(who) == 0 {
+			continue
+		}
+		set, read := members[it.channel()]
+		if !read {
+			if ids, err := h.Channels().Members(ctx, it.channel(), addMembersLimit); err == nil {
+				set = make(map[string]bool, len(ids))
+				for _, id := range ids {
+					set[id] = true
+				}
+			}
+			members[it.channel()] = set // nil after a failed read
+		}
+		if set == nil {
+			continue
+		}
+		all := true
+		for _, id := range who {
+			all = all && set[id]
+		}
+		if all {
+			it.outcome = actions.Outcome{Status: actions.Closed, Reply: "all mentioned are members", At: it.ts}
+		}
 	}
 }
 

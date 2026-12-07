@@ -20,6 +20,10 @@ var lexEN = lexicon{
 	// need states what someone needs: "we need it", "the script needs a
 	// token". From the operator it is no request on its own (ADR 163).
 	need: []string{`need`, `needs`},
+	// wait says the writer is waiting: "still waiting on the vendor" asks
+	// the reader for nothing, "waiting for your answer" does (ADR 164).
+	wait:   []string{`(?:still )?waiting (?:for|on)`, `awaiting`},
+	reader: []string{`you`, `your`, `yours`, `u`, `ur`},
 	done: []string{
 		`done`, `sent`, `shipped`, `fixed`, `merged`, `ready`, `deployed`, `here it is`, `here you go`,
 		`attached`, `resolved`, `closed`, `pushed to prod`, `released`,

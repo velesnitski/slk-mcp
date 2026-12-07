@@ -10,6 +10,8 @@ type lexicon struct {
 	promise  []string // the writer will do something
 	request  []string // the writer asks the reader to do something
 	need     []string // a statement of need: an ask only with a "?", a deadline or urgency (ADR 163)
+	wait     []string // the writer is waiting: an ask of the reader only with a request, a "?" or the reader named (ADR 164)
+	reader   []string // words that name the reader: "you", "тебя" (ADR 164)
 	done     []string // a follow-up says the work is finished
 	ack      []string // a follow-up only accepts the work
 	absence  []string // time off: promise verbs that commit to nothing

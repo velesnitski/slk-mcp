@@ -214,6 +214,47 @@ func AckedByReaction(item Msg, addressees []string, self string, o Outcome) Outc
 	return o
 }
 
+// sourceWindow is how soon after a wait statement its writer's next
+// message may name where the work is to come from.
+const sourceWindow = 5 * 60.0
+
+// sourceRe names where awaited work is to come from: "осталось получить
+// от the vendor", "waiting on legal", "from the vendor"; group 1 is the source.
+var sourceRe = regexp.MustCompile(wb + `(?:от|from|waiting on)\s+(\S+)`)
+
+// SourcedElsewhere settles an ask that says its writer is waiting ("жду
+// от тебя договор") when the writer's next message within sourceWindow
+// names someone other than the operator as the source ("осталось только
+// получить от the vendor"): it is not on the operator (ADR 164).
+func SourcedElsewhere(kind Kind, item Msg, follow []Msg, self string, o Outcome) Outcome {
+	if kind != Ask || o.Status != Open || !waitRe.MatchString(normalize(item.Text)) {
+		return o
+	}
+	var next *Msg
+	for i, m := range follow {
+		if m.User == item.User && m.TS > item.TS && (next == nil || m.TS < next.TS) {
+			next = &follow[i]
+		}
+	}
+	if next == nil || next.TS-item.TS > sourceWindow {
+		return o
+	}
+	for _, m := range sourceRe.FindAllStringSubmatch(normalize(next.Text), -1) {
+		if !readerRe.MatchString(m[1]) && !strings.Contains(m[1], "<@"+strings.ToLower(self)) {
+			return Outcome{Status: Answered, By: next.User, Reply: next.Text, At: next.TS}
+		}
+	}
+	return o
+}
+
+// addRe asks to add people to a conversation: "could we pls add @bob",
+// "добавь @alice в канал".
+var addRe = regexp.MustCompile(wb + `(?:add|invite|добавь(?:те)?|добавить|пригласи(?:те)?|пригласить)` + web)
+
+// AsksToAdd reports whether a request asks to add people to a conversation;
+// it is done once they are members (ADR 164).
+func AsksToAdd(text string) bool { return addRe.MatchString(normalize(text)) }
+
 func contains(list []string, s string) bool {
 	for _, v := range list {
 		if v == s {

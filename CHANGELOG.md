@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.89.2] - 2026-12-07
+
+### Fixed
+
+- **get_my_actions: "I'm waiting" is not an ask of you.** "я жду …",
+  "still waiting on …" from someone else is listed only with a request
+  word, a "?", a mention or a word naming you ("жду от тебя", "waiting
+  for your answer"). An ask whose writer next names another source
+  within five minutes ("осталось получить от X") is settled.
+- **A request to add people is done once they are members.** "could we
+  pls add @alice / @bob" is marked done when every mentioned person is
+  in the channel (one members read per channel, ADR 164).
+
 ## [1.89.1] - 2026-12-07
 
 ### Fixed
