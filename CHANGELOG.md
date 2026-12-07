@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.89.1] - 2026-12-07
+
+### Fixed
+
+- **get_my_actions: a DM answer outside the thread counts.** A request
+  in a 1:1 DM is settled by any later message from the counterpart in
+  that DM, at the top level or in another thread, not only by a reply in
+  its own thread.
+- **A statement of need is not a request of yours.** "we need it)", "the
+  script needs no setup" no longer wait for a reply; with a "?", a
+  deadline, urgency or "pls"/"can you" they still do.
+- **A reaction acknowledges a remark.** An addressee's reaction (:eyes:,
+  :+1: …) on an undated request without an explicit request phrase takes
+  it off the ping list.
+- **Recurring posts are one item.** The same templated request posted on
+  several days is listed once, the newest, with "(+N earlier)" (ADR 163).
+
 ## [1.89.0] - 2026-12-03
 
 ### Fixed

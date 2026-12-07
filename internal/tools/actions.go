@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
@@ -177,6 +178,7 @@ type actionItem struct {
 	outcome actions.Outcome
 	checked bool // its follow-ups were read
 	vip     bool // a VIP asked it, it is in a DM with one, or names one (ADR 142)
+	earlier int  // older open copies of the same recurring message (ADR 163)
 }
 
 func (it *actionItem) channel() string { return it.hit.Channel.ID }
@@ -506,7 +508,11 @@ func (h *Hub) resolveItems(ctx context.Context, items []*actionItem, selfID stri
 					chanOldest[it.channel()] = it.ts
 				}
 			}
-			continue
+			if !oneToOneRequest(it) {
+				continue
+			}
+			// A request in a 1:1 DM's thread is often answered at the
+			// DM's top level: read the DM too (ADR 163).
 		}
 		if o, ok := dmOldest[it.channel()]; !ok || it.ts < o {
 			dmOldest[it.channel()] = it.ts
@@ -624,8 +630,130 @@ func (h *Hub) resolveItems(ctx context.Context, items []*actionItem, selfID stri
 			// answers.
 			it.outcome = actions.AnsweredByOther(it.kind, item, follow, selfID, it.outcome)
 		}
+		if oneToOneRequest(it) && it.outcome.Status == actions.Open {
+			it.outcome = peerAnswered(dmMsgs[it.channel()], it, selfID)
+		}
+		if it.kind == actions.Waiting && it.due.IsZero() {
+			it.outcome = actions.AckedByReaction(item, addressees(it, selfID), selfID, it.outcome)
+		}
 		it.checked = true
 	}
+}
+
+// oneToOneRequest reports whether it is the operator's request in a 1:1 DM.
+func oneToOneRequest(it *actionItem) bool {
+	return it.kind == actions.Waiting && it.dm && !it.hit.Channel.IsMPIM
+}
+
+// peerAnswered settles a request in a 1:1 DM that its thread or turn
+// left open when the counterpart wrote anything later in that DM – at the
+// top level, or in any thread whose replies they joined: "good?" – "yes,
+// thank you" answers the question asked an hour before outside its thread
+// (ADR 163). history is the DM's history from the oldest commitment on.
+func peerAnswered(history []goslack.Message, it *actionItem, selfID string) actions.Outcome {
+	peer := ""
+	if strings.HasPrefix(it.hit.Channel.Name, "U") {
+		peer = it.hit.Channel.Name
+	}
+	isPeer := func(u string) bool {
+		if peer != "" {
+			return u == peer
+		}
+		return u != "" && u != selfID && u != "USLACKBOT"
+	}
+	best := it.outcome
+	consider := func(by, reply string, at float64) {
+		if at > it.ts && (best.Status != actions.Answered || at < best.At) {
+			best = actions.Outcome{Status: actions.Answered, By: by, Reply: reply, At: at, Replies: 1}
+		}
+	}
+	for _, m := range history {
+		ts, _ := strconv.ParseFloat(m.Timestamp, 64)
+		if isPeer(m.User) {
+			consider(m.User, m.Text, ts)
+		}
+		if m.ReplyCount == 0 || m.Timestamp == it.root {
+			continue // no thread, or the item's own, already read
+		}
+		latest, _ := strconv.ParseFloat(m.LatestReply, 64)
+		for _, u := range m.ReplyUsers {
+			if isPeer(u) {
+				consider(u, "(a reply in a thread)", latest)
+				break
+			}
+		}
+	}
+	return best
+}
+
+// addressees are the people a commitment is put to: everyone it mentions
+// but the operator, and the counterpart of a 1:1 DM; sorted.
+func addressees(it *actionItem, selfID string) []string {
+	seen := map[string]bool{}
+	var out []string
+	add := func(id string) {
+		if id != "" && id != selfID && !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	for _, m := range userRefRe.FindAllStringSubmatch(it.hit.Text, -1) {
+		add(m[1])
+	}
+	if it.dm && !it.hit.Channel.IsMPIM && strings.HasPrefix(it.hit.Channel.Name, "U") {
+		add(it.hit.Channel.Name)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// collapseRecurring folds open items that are the same templated message
+// posted again – a daily "dashboard 1 · traffic in the thread, pls review"
+// – into the newest, which counts the older ones (ADR 163). Two items are
+// the same when their kind, channel and addressees match and their first
+// lines match once digits are dropped and whitespace is collapsed.
+func collapseRecurring(items []*actionItem, selfID string) []*actionItem {
+	newest := map[string]*actionItem{}
+	keyOf := func(it *actionItem) string {
+		tmpl := templateLine(it.hit.Text)
+		if tmpl == "" {
+			return ""
+		}
+		return strings.Join([]string{it.kind.String(), it.channel(), strings.Join(addressees(it, selfID), ","), tmpl}, "\x00")
+	}
+	for _, it := range items {
+		k := keyOf(it)
+		if k == "" {
+			continue
+		}
+		if n, ok := newest[k]; !ok || it.ts > n.ts {
+			newest[k] = it
+		}
+	}
+	out := items[:0:0]
+	for _, it := range items {
+		k := keyOf(it)
+		if n := newest[k]; k != "" && n != it {
+			n.earlier++
+			continue
+		}
+		out = append(out, it)
+	}
+	return out
+}
+
+// templateLine is a message's first line with digits dropped and
+// whitespace collapsed, lower-cased: what stays the same each time a
+// recurring message is posted.
+func templateLine(text string) string {
+	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
+	line = strings.Map(func(r rune) rune {
+		if unicode.IsDigit(r) {
+			return ' '
+		}
+		return r
+	}, strings.ToLower(line))
+	return strings.Join(strings.Fields(line), " ")
 }
 
 // runJobs runs jobs on a few workers and waits for them; once ctx is done
@@ -865,7 +993,15 @@ func (h *Hub) renderActions(ctx context.Context, items []*actionItem, p actionPa
 
 	var yours, waiting, later []*actionItem
 	closed := 0
+	var open []*actionItem
 	for _, it := range items {
+		if it.outcome.Status.IsClosed() {
+			closed++
+			continue
+		}
+		open = append(open, it)
+	}
+	for _, it := range collapseRecurring(open, selfID) {
 		switch bucketFor(it, p, selfID) {
 		case bucketSkip:
 			closed++
@@ -978,6 +1114,9 @@ func actionLine(it *actionItem, p actionParams, names map[string]string, selfID 
 	}
 	b.WriteString(text)
 	b.WriteString("\"")
+	if it.earlier > 0 {
+		fmt.Fprintf(&b, " (+%d earlier)", it.earlier)
+	}
 	if it.due.Phrase != "" {
 		fmt.Fprintf(&b, " (“%s”)", it.due.Phrase)
 	}
@@ -990,7 +1129,12 @@ func actionLine(it *actionItem, p actionParams, names map[string]string, selfID 
 		if r := []rune(reply); len(r) > 80 {
 			reply = string(r[:80]) + "…"
 		}
-		fmt.Fprintf(&b, " · %s replied %s: \"%s\" — not marked done", who, format.ClockLabel(format.ParseTS(strconv.FormatFloat(o.At, 'f', 6, 64))), reply)
+		if o.At == it.ts && strings.HasPrefix(o.Reply, ":") {
+			// Acknowledged with a reaction on the message itself (ADR 163).
+			fmt.Fprintf(&b, " · %s reacted %s — not marked done", who, o.Reply)
+		} else {
+			fmt.Fprintf(&b, " · %s replied %s: \"%s\" — not marked done", who, format.ClockLabel(format.ParseTS(strconv.FormatFloat(o.At, 'f', 6, 64))), reply)
+		}
 	}
 	if it.hit.Permalink != "" {
 		b.WriteString(" · ")

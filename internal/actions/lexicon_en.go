@@ -11,12 +11,15 @@ var lexEN = lexicon{
 		`on my list`, `circling back`,
 	},
 	request: []string{
-		`please`, `pls`, `plz`, `can you`, `could you`, `would you`, `can u`, `could u`, `need`, `needs`,
+		`please`, `pls`, `plz`, `can you`, `could you`, `would you`, `can u`, `could u`,
 		`let me know`, `lmk`, `give me`, `think about`, `send me`, `make sure`,
 		`do you mind`, `would you mind`, `mind (?:taking|checking|sending|looking)`, `would be (?:great|nice|awesome) if`,
 		`when you get a (?:chance|sec|minute)`, `any updates?`, `eta`, `following up`, `just following up`,
 		`(?:gentle|friendly|quick) reminder`, `just checking in`, `keep me posted`, `fill me in`,
 	},
+	// need states what someone needs: "we need it", "the script needs a
+	// token". From the operator it is no request on its own (ADR 163).
+	need: []string{`need`, `needs`},
 	done: []string{
 		`done`, `sent`, `shipped`, `fixed`, `merged`, `ready`, `deployed`, `here it is`, `here you go`,
 		`attached`, `resolved`, `closed`, `pushed to prod`, `released`,

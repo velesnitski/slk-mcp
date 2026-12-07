@@ -9,6 +9,7 @@ import "regexp"
 type lexicon struct {
 	promise  []string // the writer will do something
 	request  []string // the writer asks the reader to do something
+	need     []string // a statement of need: an ask only with a "?", a deadline or urgency (ADR 163)
 	done     []string // a follow-up says the work is finished
 	ack      []string // a follow-up only accepts the work
 	absence  []string // time off: promise verbs that commit to nothing

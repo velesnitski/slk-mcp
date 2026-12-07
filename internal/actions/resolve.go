@@ -185,6 +185,44 @@ func AnsweredByOther(kind Kind, item Msg, follow []Msg, self string, o Outcome) 
 	return o
 }
 
+// AckedByReaction settles an undated request of the operator's that has
+// no explicit request phrase when one of its addressees reacted to it:
+// an :eyes: or a :+1: on an explanation or a remark says it was seen, and
+// nothing more is owed (ADR 163). addressees empty means anyone but the
+// operator. A request with "please", "can you" and the like stays open
+// whatever the reactions; a done reaction is Resolve's to judge.
+func AckedByReaction(item Msg, addressees []string, self string, o Outcome) Outcome {
+	if o.Status != Open || ExplicitRequest(item.Text) {
+		return o
+	}
+	names := make([]string, 0, len(item.Reactions))
+	for name := range item.Reactions {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		for _, u := range item.Reactions[name] {
+			if u == "" || u == self || u == "USLACKBOT" {
+				continue
+			}
+			if len(addressees) > 0 && !contains(addressees, u) {
+				continue
+			}
+			return Outcome{Status: Acked, By: u, Reply: ":" + name + ":", At: item.TS}
+		}
+	}
+	return o
+}
+
+func contains(list []string, s string) bool {
+	for _, v := range list {
+		if v == s {
+			return true
+		}
+	}
+	return false
+}
+
 // Stale reports whether an undated commitment has waited long enough to
 // need a nudge: open for at least after, measured from when it was made.
 func Stale(made time.Time, o Outcome, now time.Time, after time.Duration) bool {

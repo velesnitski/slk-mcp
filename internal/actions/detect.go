@@ -94,7 +94,7 @@ func Classify(text string, own, addressed, dated bool) Kind {
 		if absenceRe.MatchString(t) {
 			return None // "возьму полдня больничного" takes time off, owes nothing
 		}
-		if addressed && requestRe.MatchString(t) && !onlyRedirect(t) && !onlyDont(t) {
+		if addressed && requestRe.MatchString(t) && !onlyRedirect(t) && !onlyDont(t) && !onlyNeed(t, dated) {
 			return Waiting
 		}
 		if promiseRe.MatchString(t) {
@@ -144,6 +144,19 @@ func onlyRedirect(t string) bool {
 	// A question ("can you check with legal?") expects the answer back.
 	return !requestRe.MatchString(rest) && !strings.Contains(t, "?")
 }
+
+// onlyNeed reports whether the operator's request word is only a
+// statement of need ("we need it)", "the script needs a token") with no
+// question, no deadline and no urgency: an explanation or a remark, not a
+// request anyone has to answer (ADR 163). "need it by COB", "нужна помощь
+// срочно" and "do we need it?" still wait.
+func onlyNeed(t string, dated bool) bool {
+	return !explicitRe.MatchString(t) && !dated && !strings.Contains(t, "?") && !urgentRe.MatchString(t)
+}
+
+// ExplicitRequest reports whether the text carries a request phrase of its
+// own – "please", "can you", "пришли" – rather than only a statement of need.
+func ExplicitRequest(text string) bool { return explicitRe.MatchString(normalize(text)) }
 
 // onlyDont reports whether the operator's request only asks someone not
 // to do something ("не занимайся этим за рулём пж", "please don't push
@@ -446,8 +459,11 @@ func words(alts ...string) *regexp.Regexp {
 }
 
 var (
-	promiseRe  = join(func(l lexicon) []string { return l.promise })
-	requestRe  = join(func(l lexicon) []string { return l.request })
+	promiseRe = join(func(l lexicon) []string { return l.promise })
+	// requestRe is any request word, a statement of need included;
+	// explicitRe leaves need out: "please", "can you", "пришли".
+	requestRe  = join(func(l lexicon) []string { return append(append([]string(nil), l.request...), l.need...) })
+	explicitRe = join(func(l lexicon) []string { return l.request })
 	doneRe     = join(func(l lexicon) []string { return l.done })
 	ackRe      = join(func(l lexicon) []string { return l.ack })
 	absenceRe  = join(func(l lexicon) []string { return l.absence })
