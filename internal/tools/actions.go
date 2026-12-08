@@ -39,6 +39,9 @@ func (h *Hub) registerActionTools(s *server.MCPServer) {
 			mcp.WithNumber("limit", mcp.Description("Max commitments checked per workspace, newest first (default: 60)")),
 			mcp.WithString("workspace", mcp.Description(workspaceArgAll)),
 			mcp.WithBoolean("drafts", mcp.Description("Under each listed item you can act on, add a short draft – a reminder to whoever you promised, a nudge to whoever owes you, an acknowledgement to whoever asked – with the post_message arguments to send it. Nothing is sent (default: false).")),
+			mcp.WithString("mute", mcp.Description("Comma-separated item keys (the \"key C123/1700000000.000100\" at the end of each line) or message permalinks to hide: a muted item stays hidden until its thread or conversation gets a new message, then it is listed again on its own. Stored locally (ADR 165).")),
+			mcp.WithString("unmute", mcp.Description("Comma-separated item keys or permalinks to list again now.")),
+			mcp.WithBoolean("show_muted", mcp.Description("List muted items too, marked 🔇 muted (default: false).")),
 			mcp.WithBoolean("include_meetings", mcp.Description("Also list what you promised on calls, from the meeting-notes command in SLACK_MEETING_ITEMS_CMD (default: true when it is set). A meeting item already restated in Slack is counted, not repeated; one a later DM to its addressee seems to deliver is listed as probably done, with that message.")),
 		},
 		RequiresUserToken: true,
@@ -52,9 +55,12 @@ type actionParams struct {
 	staleHours int
 	limit      int
 	now        time.Time
-	meetings   meetingSource     // nil: meetings not included
-	drafts     bool              // add a reply draft under each item to act on (ADR 144)
-	order      actions.DateOrder // how numeric dates are read and printed (ADR 152)
+	meetings   meetingSource        // nil: meetings not included
+	drafts     bool                 // add a reply draft under each item to act on (ADR 144)
+	order      actions.DateOrder    // how numeric dates are read and printed (ADR 152)
+	mutes      map[string]time.Time // item key → muted at (ADR 165)
+	showMuted  bool
+	muteNote   string // what this call's mute/unmute changed
 }
 
 func (h *Hub) handleMyActions(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -89,6 +95,12 @@ func (h *Hub) handleMyActions(ctx context.Context, req mcp.CallToolRequest) (*mc
 	if req.GetBool("include_meetings", true) {
 		p.meetings = commandMeetingSource(h.cfg.MeetingItemsCmd)
 	}
+	p.showMuted = req.GetBool("show_muted", false)
+	mutes, note, err := h.updateMutes(splitCSV(req.GetString("mute", "")), splitCSV(req.GetString("unmute", "")), p.now)
+	if err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
+	}
+	p.mutes, p.muteNote = mutes, note
 	return h.runMyActions(ctx, p, req.GetString("workspace", "")), nil
 }
 
@@ -148,6 +160,9 @@ func (h *Hub) runMyActions(ctx context.Context, p actionParams, workspace string
 		sections = append(sections, "## Meetings\n"+m)
 	}
 	header := fmt.Sprintf("# My actions — %s · %s", dueLabel(p.due), dayLabel(p.now, p.order))
+	if p.muteNote != "" {
+		header += "\n" + p.muteNote
+	}
 	out := header + "\n\n" + strings.Join(sections, "\n\n")
 	if note := excludedNote(excluded); note != "" {
 		out = strings.TrimRight(out, "\n") + "\n\n" + note
@@ -176,9 +191,10 @@ type actionItem struct {
 	dm      bool
 	due     actions.Deadline
 	outcome actions.Outcome
-	checked bool // its follow-ups were read
-	vip     bool // a VIP asked it, it is in a DM with one, or names one (ADR 142)
-	earlier int  // older open copies of the same recurring message (ADR 163)
+	checked bool    // its follow-ups were read
+	vip     bool    // a VIP asked it, it is in a DM with one, or names one (ADR 142)
+	earlier int     // older open copies of the same recurring message (ADR 163)
+	latest  float64 // newest message read in its thread or conversation (ADR 165)
 }
 
 func (it *actionItem) channel() string { return it.hit.Channel.ID }
@@ -613,6 +629,11 @@ func (h *Hub) resolveItems(ctx context.Context, items []*actionItem, selfID stri
 			}
 			all = append(all, am)
 		}
+		for _, am := range all {
+			if am.TS > it.latest {
+				it.latest = am.TS
+			}
+		}
 		cut := turnCutoff(it, candidates[it], all, selfID)
 		follow := all[:0:0]
 		for _, am := range all {
@@ -1035,7 +1056,7 @@ func (h *Hub) renderActions(ctx context.Context, items []*actionItem, p actionPa
 	}
 
 	var yours, waiting, later []*actionItem
-	closed := 0
+	closed, muted := 0, 0
 	var open []*actionItem
 	for _, it := range items {
 		if it.outcome.Status.IsClosed() {
@@ -1045,6 +1066,10 @@ func (h *Hub) renderActions(ctx context.Context, items []*actionItem, p actionPa
 		open = append(open, it)
 	}
 	for _, it := range collapseRecurring(open, selfID) {
+		if isMuted(it, p.mutes) && !p.showMuted {
+			muted++
+			continue
+		}
 		switch bucketFor(it, p, selfID) {
 		case bucketSkip:
 			closed++
@@ -1087,7 +1112,11 @@ func (h *Hub) renderActions(ctx context.Context, items []*actionItem, p actionPa
 		}
 		fmt.Fprintf(&b, "### %s (%d)\n", title, len(list))
 		for _, it := range list {
-			b.WriteString(actionLine(it, p, names, selfID))
+			if p.showMuted && isMuted(it, p.mutes) {
+				b.WriteString("- 🔇 muted · " + strings.TrimPrefix(actionLine(it, p, names, selfID), "- "))
+			} else {
+				b.WriteString(actionLine(it, p, names, selfID))
+			}
 			b.WriteByte('\n')
 			if p.drafts {
 				if d := slackDraft(it, names); d != "" {
@@ -1113,6 +1142,9 @@ func (h *Hub) renderActions(ctx context.Context, items []*actionItem, p actionPa
 	}
 	if closed > 0 {
 		notes = append(notes, fmt.Sprintf("%d done or answered", closed))
+	}
+	if muted > 0 {
+		notes = append(notes, fmt.Sprintf("%d muted (hidden; show_muted=true lists them)", muted))
 	}
 	unchecked := 0
 	for _, it := range items {
@@ -1183,6 +1215,8 @@ func actionLine(it *actionItem, p actionParams, names map[string]string, selfID 
 		b.WriteString(" · ")
 		b.WriteString(it.hit.Permalink)
 	}
+	b.WriteString(" · key ")
+	b.WriteString(it.key())
 	return b.String()
 }
 

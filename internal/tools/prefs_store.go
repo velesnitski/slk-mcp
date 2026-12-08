@@ -114,7 +114,7 @@ func (h *Hub) syncPrefs(ctx context.Context, workspace string) (storedPrefs, err
 		Sources: p.Sources, Failures: p.Failures,
 	}
 	if path := h.prefsPath(workspace); path != "" {
-		if err := writePrefsFile(path, sp); err != nil {
+		if err := writeStateFile(path, sp); err != nil {
 			return sp, err
 		}
 		prefsMu.Lock()
@@ -141,17 +141,18 @@ func readPrefsFile(path string) (storedPrefs, bool) {
 	return sp, true
 }
 
-// writePrefsFile writes atomically (temp file + rename) with owner-only
-// permissions: the file names the people the operator watches most.
-func writePrefsFile(path string, sp storedPrefs) error {
+// writeStateFile writes v as JSON atomically (temp file + rename) with
+// owner-only permissions: the files name the people and conversations the
+// operator watches most.
+func writeStateFile(path string, v any) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	raw, err := json.MarshalIndent(sp, "", "  ")
+	raw, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".slack-prefs-*")
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".slack-state-*")
 	if err != nil {
 		return err
 	}

@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.90.0] - 2026-12-08
+
+### Added
+
+- **get_my_actions: mute an item.** Each item now ends with its key
+  (`key C123/1700000000.000100`). `mute` (keys or permalinks,
+  comma-separated) hides an item until its thread or conversation gets a
+  new message, then it is listed again on its own; `unmute` lists it now;
+  `show_muted=true` lists muted items marked 🔇. The footer counts hidden
+  ones. Stored locally next to the Slack preferences (ADR 165).
+
 ## [1.89.2] - 2026-12-07
 
 ### Fixed
