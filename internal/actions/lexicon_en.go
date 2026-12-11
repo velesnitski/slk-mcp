@@ -24,6 +24,7 @@ var lexEN = lexicon{
 	// the reader for nothing, "waiting for your answer" does (ADR 164).
 	wait:   []string{`(?:still )?waiting (?:for|on)`, `awaiting`},
 	reader: []string{`you`, `your`, `yours`, `u`, `ur`},
+	busy:   []string{`busy`, `swamped`, `slammed`, `no time`, `no bandwidth`},
 	done: []string{
 		`done`, `sent`, `shipped`, `fixed`, `merged`, `ready`, `deployed`, `here it is`, `here you go`,
 		`attached`, `resolved`, `closed`, `pushed to prod`, `released`,

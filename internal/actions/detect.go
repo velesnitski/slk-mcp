@@ -106,7 +106,7 @@ func Classify(text string, own, addressed, dated bool) Kind {
 		return None
 	}
 	if requestRe.MatchString(t) {
-		if onlyWait(t) {
+		if onlyWait(t) || onlyBusy(t) {
 			return None
 		}
 		return Ask
@@ -154,7 +154,7 @@ func onlyRedirect(t string) bool {
 // request anyone has to answer (ADR 163). "need it by COB", "нужна помощь
 // срочно" and "do we need it?" still wait.
 func onlyNeed(t string, dated bool) bool {
-	return !explicitRe.MatchString(t) && !dated && !strings.Contains(t, "?") && !urgentRe.MatchString(t)
+	return !explicitRe.MatchString(t) && !dated && !strings.Contains(t, "?") && urgentWord(t) == ""
 }
 
 // onlyWait reports whether a message to the operator only says its writer
@@ -167,6 +167,28 @@ func onlyWait(t string) bool {
 		return false
 	}
 	return !requestRe.MatchString(waitRe.ReplaceAllString(t, " "))
+}
+
+// onlyBusy reports whether a message to the operator states a need only
+// beside its writer's own load ("нужно 10 пунктов сделать – не могу
+// отвлекаться сегодня"): with no explicit request, no question and no
+// word naming the reader it explains, it asks nothing (ADR 166).
+func onlyBusy(t string) bool {
+	return busyRe.MatchString(t) && !explicitRe.MatchString(t) && !strings.Contains(t, "?") && !readerRe.MatchString(t)
+}
+
+// urgentWord is the first urgency word in t that makes the message
+// urgent. One joined to the next word by a hyphen ("много asap-задач",
+// "p0-тикеты") names a kind of work, not this message's deadline (ADR 166).
+func urgentWord(t string) string {
+	for _, loc := range urgentRe.FindAllStringIndex(t, -1) {
+		m := t[loc[0]:loc[1]]
+		if r, _ := utf8.DecodeRuneInString(t[loc[1]:]); strings.HasSuffix(m, "-") && unicode.IsLetter(r) {
+			continue
+		}
+		return m
+	}
+	return ""
 }
 
 // ExplicitRequest reports whether the text carries a request phrase of its
@@ -291,7 +313,7 @@ func due(text string, at time.Time, request bool, order DateOrder) Deadline {
 		}
 	}
 
-	if m := urgentRe.FindString(t); m != "" {
+	if m := urgentWord(t); m != "" {
 		fromUrgent = true
 		consider(day, m, true)
 		fromUrgent = false
@@ -479,10 +501,13 @@ var (
 	// explicitRe leaves need out: "please", "can you", "пришли".
 	// A wait word is explicit from the operator ("жду ответа"); from
 	// anyone else onlyWait judges it (ADR 164).
-	requestRe  = join(func(l lexicon) []string { return append(append(append([]string(nil), l.request...), l.need...), l.wait...) })
+	requestRe = join(func(l lexicon) []string {
+		return append(append(append([]string(nil), l.request...), l.need...), l.wait...)
+	})
 	explicitRe = join(func(l lexicon) []string { return append(append([]string(nil), l.request...), l.wait...) })
 	waitRe     = join(func(l lexicon) []string { return l.wait })
 	readerRe   = join(func(l lexicon) []string { return l.reader })
+	busyRe     = join(func(l lexicon) []string { return l.busy })
 	doneRe     = join(func(l lexicon) []string { return l.done })
 	ackRe      = join(func(l lexicon) []string { return l.ack })
 	absenceRe  = join(func(l lexicon) []string { return l.absence })

@@ -98,13 +98,15 @@ func Resolve(kind Kind, item Msg, follow []Msg, self string) Outcome {
 			out.Status = Answered
 			out.By, out.Reply, out.At = m.User, m.Text, m.TS
 			return out
-		case kind == Ask && strings.Contains(item.Text, "?") && !accepts(m.Text):
+		case requests(kind) && strings.Contains(item.Text, "?") && !accepts(m.Text):
 			// "надо презентацию на завтра?" asks a question with a request
 			// word in it; "подвинул на пару недель" answers it. Accepting
-			// the work ("ок", "сделаю") still leaves it to do.
+			// the work ("ок", "сделаю") still leaves it to do. The same holds
+			// for the operator's own request: "можно ли перенести?" is
+			// answered by "перенесем" (ADR 166).
 			out.Status = Answered
 			return out
-		case kind == Ask && AsksForAnswer(item.Text) && (!accepts(m.Text) || substantive(m.Text)):
+		case requests(kind) && AsksForAnswer(item.Text) && (!accepts(m.Text) || substantive(m.Text)):
 			// "Дайте ответ завтра" asks for the reply itself. A real answer
 			// often mentions work in progress ("взяли в работу, срок –
 			// декабрь"), so a reply of some length settles it even when it
@@ -117,6 +119,10 @@ func Resolve(kind Kind, item Msg, follow []Msg, self string) Outcome {
 	}
 	return out
 }
+
+// requests reports whether kind is a request, either way: an ask of the
+// operator or the operator's own request of someone else.
+func requests(kind Kind) bool { return kind == Ask || kind == Waiting }
 
 // answerRe matches asks whose deliverable is the reply itself – an answer,
 // a status, information – rather than work: "дайте плз ответ завтра",

@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.90.1] - 2026-12-11
+
+### Fixed
+
+- **get_my_actions: your question-request is settled by its answer.**
+  "можно ли перенести …?" or "подскажи …" from you is answered by
+  "перенесем" or a longer reply, as an ask of you already was; accepting
+  the work ("ок, сделаю") still leaves it waiting.
+- **A need beside the writer's own load is not an ask of you.** "нужно
+  N пунктов сделать – не могу отвлекаться", "swamped, need to finish X"
+  is listed only with a request word, a "?" or a word naming you.
+- **A hyphenated urgency word is no deadline.** "много asap-задач",
+  "p0-tickets" names a kind of work; it no longer makes the item urgent
+  and due today (ADR 166).
+
 ## [1.90.0] - 2026-12-08
 
 ### Added
