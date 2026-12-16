@@ -43,7 +43,7 @@ func (h *Hub) registerDocumentTools(s *server.MCPServer) {
 			mcp.WithNumber("limit", mcp.Description("How many recent documents to return (default: 1). Raise it to read several attachments from one conversation in a single call.")),
 			mcp.WithBoolean("list_only", mcp.Description("List the recent documents (name, type, size, timestamp) without downloading them, so you can choose which to read.")),
 			mcp.WithNumber("max_chars", mcp.Description("Per-document inline cap (default: 40000). Truncation is reported explicitly, never silent.")),
-			mcp.WithBoolean("keep_file", mcp.Description("Save the attachment unchanged to a local temp file and return its path instead of converting it to text. Use when the converted text is empty or wrong — e.g. a self-contained HTML page whose content is built by JavaScript. The file is NOT redacted; it stays on local disk.")),
+			mcp.WithBoolean("keep_file", mcp.Description("Save the attachment unchanged to a local temp file and return its path instead of converting it to text. Use when the converted text is empty or wrong — e.g. a self-contained HTML page whose content is built by JavaScript — or for any attachment that is not text (.zip archives, binaries). The file is NOT redacted; it stays on local disk.")),
 			mcp.WithString("workspace", mcp.Description(workspaceArgSingle)),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -74,7 +74,10 @@ func (h *Hub) runReadDocument(ctx context.Context, workspace, channel, timestamp
 	// converter can only guess at formats it does not know; the raw file
 	// lets the caller open it with the right tool (ADR 114).
 	if keepFile {
-		saved, skipped, wsName, errRes := h.fetchFiles(ctx, workspace, channel, timestamp, permalink, from, os.TempDir(), "slk-doc", isReadableDocument)
+		// Nothing is converted, so the readable-document filter does not
+		// apply: an archive or a binary is exactly what keep_file is for
+		// (ADR 167). Only files hosted outside Slack are refused.
+		saved, skipped, wsName, errRes := h.fetchFiles(ctx, workspace, channel, timestamp, permalink, from, os.TempDir(), "slk-doc", isKeepableFile)
 		if errRes != nil {
 			return errRes
 		}
@@ -212,6 +215,12 @@ func (h *Hub) readRecentDocuments(ctx context.Context, workspace, channel, from,
 
 // anyFile accepts every attachment — the listing filter. Pure.
 func anyFile(goslack.File) bool { return true }
+
+// isKeepableFile is what keep_file accepts: any attachment Slack hosts,
+// whatever its type — archives and binaries included. External files
+// are refused because Slack credentials cannot fetch them (ADR 094).
+// Pure.
+func isKeepableFile(f goslack.File) bool { return !isExternalFile(f) }
 
 // collectDocuments flattens the accepted attachments out of messages
 // (already newest-first), keeping only those whose filename contains

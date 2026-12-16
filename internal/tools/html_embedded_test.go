@@ -107,3 +107,45 @@ func TestReadDocument_KeepFileReturnsTheRawBytes(t *testing.T) {
 		t.Fatalf("keep_file must return the bytes unchanged, got %q", got)
 	}
 }
+
+func TestReadDocument_KeepFileAcceptsAnArchive(t *testing.T) {
+	// keep_file converts nothing, so a .zip must be handed back as-is,
+	// not refused as "not a document" (ADR 167).
+	f := newFakeSlack(t)
+	raw := "PK\x03\x04archive-bytes"
+	file := dcDoc(f, "F0KEEP0002", "export.zip", "application/zip", raw)
+	f.On("files.info", jsonBody(t, map[string]any{"ok": true, "file": file}))
+	s := tmServer(t, newFakeHub(t, f).registerDocumentTools)
+
+	out := resultText(tmCall(t, s, "read_document", map[string]any{
+		"permalink": tmHost + "/files/U0OWNER01/F0KEEP0002/export.zip",
+		"keep_file": true,
+	}))
+
+	tmWant(t, out, "1 file(s) kept", "application/zip", "saved to: ")
+	path := strings.TrimSpace(out[strings.Index(out, "saved to: ")+len("saved to: "):])
+	path = strings.SplitN(path, "\n", 2)[0]
+	defer os.Remove(path)
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("the kept archive must exist at the returned path: %v", err)
+	}
+	if string(got) != raw {
+		t.Fatalf("keep_file must return the archive bytes unchanged, got %q", got)
+	}
+}
+
+func TestReadDocument_ArchiveWithoutKeepFileStillRefused(t *testing.T) {
+	// Without keep_file the reader converts to text, and a .zip has none:
+	// the refusal and its "files present" hint stay.
+	f := newFakeSlack(t)
+	file := dcDoc(f, "F0KEEP0003", "export.zip", "application/zip", "PK\x03\x04")
+	f.On("files.info", jsonBody(t, map[string]any{"ok": true, "file": file}))
+	s := tmServer(t, newFakeHub(t, f).registerDocumentTools)
+
+	out := resultText(tmCall(t, s, "read_document", map[string]any{
+		"permalink": tmHost + "/files/U0OWNER01/F0KEEP0003/export.zip",
+	}))
+
+	tmWant(t, out, "no matching attachment", "export.zip")
+}
