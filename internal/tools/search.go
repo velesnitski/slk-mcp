@@ -77,7 +77,7 @@ func (h *Hub) handleSearchMessages(ctx context.Context, req mcp.CallToolRequest)
 		return mcp.NewToolResultError(noteBlock + err.Error()), nil
 	}
 	if len(matches) == 0 {
-		return mcp.NewToolResultText(fmt.Sprintf("%sno hits for: %s", noteBlock, q)), nil
+		return mcp.NewToolResultText(fmt.Sprintf("%sno hits for: %s%s", noteBlock, q, wordFormHint(q))), nil
 	}
 
 	var b strings.Builder

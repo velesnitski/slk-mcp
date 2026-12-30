@@ -137,7 +137,7 @@ Restart Claude Code afterwards; it reads the server list at session start.
 | `list_channels` | List channels the bot can see, ordered by member count |
 | `get_channel_info` | Topic, purpose, member count, created date |
 | `get_channel_digest` | Compact digest of one channel — or a DM, addressed as `@handle` or a bare `U…` user id; `with_replies=true` inlines thread discussions |
-| `read_canvas` | Read canvases in a channel/DM (tab + shared); `date`/`match` select per-meeting notes, `list_only` lists them |
+| `read_canvas` | Read a canvas by link or `F…` id, or canvases in a channel/DM (tab + shared); `date`/`match` select per-meeting notes, `list_only` lists them |
 | `get_multi_channel_digest` | Digest across multiple channels |
 | `get_morning_recap` | Decisions + activity across channels |
 | `search_messages` | Workspace search (Slack syntax); a forwarded message shows the original's author and text |
@@ -166,7 +166,7 @@ Restart Claude Code afterwards; it reads the server list at session start.
 | Tool | Description |
 |---|---|
 | `get_unread_summary` | Unread messages across all joined channels and every configured workspace, most urgent first with DMs on top; returns a delta cursor so the next call shows only what is new, and skips conversations idle since you last read them; channels cut by the size cap come with a ready next-page call (`channels=`) |
-| `get_mentions` | Messages that mention you; `summary=true` returns load stats (by sender / channel, DM split) instead of the list |
+| `get_mentions` | Messages that mention you, each with its link; `pending_only=true` keeps the unanswered ones and shows your own reaction; `summary=true` returns load stats (by sender / channel, DM split) instead of the list |
 | `get_my_actions` | Your open commitments: what you promised, what others asked of you, and what you asked of others — with the deadline each names ("until tomorrow" said yesterday is due today), judged open or done from what followed (a delivery like "deployed" or a posted task id closes it; an urgency word alone such as "горит" is a remark, not an ask); `due=today` (default) also lists what needs a ping; with `SLACK_MEETING_ITEMS_CMD` set, also what you promised on calls, marked when Slack already holds it or a later DM seems to deliver it; open items stay listed past the search window until settled (up to 31 days) |
 | `mark_read` | Mark a channel read through a given timestamp |
 | `edit_canvas` | Edit a canvas as you: append/prepend, insert before/after, replace or delete a section found by its text, replace the whole canvas, rename; `dry_run` previews (disabled in `SLACK_READ_ONLY`, needs `canvases:write`) |

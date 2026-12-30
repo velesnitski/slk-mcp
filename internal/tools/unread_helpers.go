@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -16,6 +17,7 @@ import (
 
 	goslack "github.com/slack-go/slack"
 	"github.com/velesnitski/slk-mcp/internal/digest"
+	"github.com/velesnitski/slk-mcp/internal/export"
 	"github.com/velesnitski/slk-mcp/internal/format"
 	"github.com/velesnitski/slk-mcp/internal/slack"
 )
@@ -264,7 +266,7 @@ func topCounts(label string, counts map[string]int, topN int) string {
 // "directed at you" only when the other party sent it, never your own
 // line. Synthetic permalinks (with ?thread_ts for replies) let the
 // reply-parsing and context rendering behave identically to a real hit.
-func dmActivityToHits(cus []*slack.ChannelUnread, selfID string) []goslack.SearchMessage {
+func dmActivityToHits(cus []*slack.ChannelUnread, selfID, teamURL string) []goslack.SearchMessage {
 	if selfID == "" {
 		// Without our id we can't exclude our own messages, so we'd
 		// surface our own DMs as "mentions". Refuse rather than guess.
@@ -275,7 +277,7 @@ func dmActivityToHits(cus []*slack.ChannelUnread, selfID string) []goslack.Searc
 		if m.User == "" || m.User == selfID {
 			return
 		}
-		out = append(out, dmHit(ch, m, threadRoot))
+		out = append(out, dmHit(ch, m, threadRoot, teamURL))
 	}
 	for _, cu := range cus {
 		if cu == nil || cu.Channel.ID == "" {
@@ -296,7 +298,7 @@ func dmActivityToHits(cus []*slack.ChannelUnread, selfID string) []goslack.Searc
 // dmHit builds one search-hit from a DM history message. threadRoot is
 // non-empty for a reply, so the permalink carries ?thread_ts and
 // downstream treats it as a thread reply (matching real search hits).
-func dmHit(ch goslack.Channel, m goslack.Message, threadRoot string) goslack.SearchMessage {
+func dmHit(ch goslack.Channel, m goslack.Message, threadRoot, teamURL string) goslack.SearchMessage {
 	var hit goslack.SearchMessage
 	hit.User = m.User
 	hit.Username = m.Username
@@ -309,11 +311,10 @@ func dmHit(ch goslack.Channel, m goslack.Message, threadRoot string) goslack.Sea
 		// the label resolves to the person (ADR 161).
 		hit.Channel.Name = ch.User
 	}
-	pl := "https://slack.com/archives/" + ch.ID + "/p" + strings.Replace(m.Timestamp, ".", "", 1)
-	if threadRoot != "" {
-		pl += "?thread_ts=" + threadRoot
+	if teamURL == "" {
+		teamURL = "https://slack.com"
 	}
-	hit.Permalink = pl
+	hit.Permalink = export.Permalink(teamURL, ch.ID, m.Timestamp, threadRoot)
 	return hit
 }
 
@@ -326,10 +327,10 @@ func dmHit(ch goslack.Channel, m goslack.Message, threadRoot string) goslack.Sea
 func mergeSearchHits(base, extra []goslack.SearchMessage) []goslack.SearchMessage {
 	seen := make(map[string]struct{}, len(base)+len(extra))
 	for _, m := range base {
-		seen[m.Channel.ID+"|"+m.Timestamp] = struct{}{}
+		seen[hitKey(m)] = struct{}{}
 	}
 	for _, m := range extra {
-		k := m.Channel.ID + "|" + m.Timestamp
+		k := hitKey(m)
 		if _, dup := seen[k]; dup {
 			continue
 		}
@@ -505,8 +506,10 @@ func writeContextLines(b *strings.Builder, prefix string, msgs []goslack.Message
 // filterPendingMentions keeps only mentions where the operator
 // (selfID) hasn't posted a text reply in the same channel after the
 // mention timestamp. Reactions and empty messages do NOT count as
-// replies. One conversations.history call per match (4-worker pool).
-func (h *Hub) filterPendingMentions(ctx context.Context, matches []goslack.SearchMessage, selfID string) []goslack.SearchMessage {
+// replies, but the operator's own reactions on a kept mention are
+// returned, keyed by hitKey, so the list can show them (ADR 171). One
+// conversations.history call per match (4-worker pool).
+func (h *Hub) filterPendingMentions(ctx context.Context, matches []goslack.SearchMessage, selfID string) ([]goslack.SearchMessage, map[string][]string) {
 	const workers = 4
 	type job struct {
 		idx   int
@@ -515,6 +518,7 @@ func (h *Hub) filterPendingMentions(ctx context.Context, matches []goslack.Searc
 	type result struct {
 		idx     int
 		pending bool
+		reacted []string
 	}
 
 	jobs := make(chan job, len(matches))
@@ -525,7 +529,8 @@ func (h *Hub) filterPendingMentions(ctx context.Context, matches []goslack.Searc
 		go func() {
 			defer wg.Done()
 			for j := range jobs {
-				results <- result{idx: j.idx, pending: !h.operatorReplied(ctx, j.match, selfID)}
+				replied, reacted := operatorResponse(ctx, h.Messages(), h.log, j.match, selfID)
+				results <- result{idx: j.idx, pending: !replied, reacted: reacted}
 			}
 		}()
 	}
@@ -537,8 +542,12 @@ func (h *Hub) filterPendingMentions(ctx context.Context, matches []goslack.Searc
 	close(results)
 
 	keep := make([]bool, len(matches))
+	reacted := map[string][]string{}
 	for r := range results {
 		keep[r.idx] = r.pending
+		if r.pending && len(r.reacted) > 0 {
+			reacted[hitKey(matches[r.idx])] = r.reacted
+		}
 	}
 	out := matches[:0]
 	for i, m := range matches {
@@ -546,14 +555,35 @@ func (h *Hub) filterPendingMentions(ctx context.Context, matches []goslack.Searc
 			out = append(out, m)
 		}
 	}
+	return out, reacted
+}
+
+// hitKey identifies a search hit within one workspace.
+func hitKey(m goslack.SearchMessage) string { return m.Channel.ID + "|" + m.Timestamp }
+
+// ownReactions names the reactions selfID put on the message at ts. Pure.
+func ownReactions(msgs []goslack.Message, ts, selfID string) []string {
+	var out []string
+	for _, m := range msgs {
+		if m.Timestamp != ts {
+			continue
+		}
+		for _, r := range m.Reactions {
+			if slices.Contains(r.Users, selfID) {
+				out = append(out, r.Name)
+			}
+		}
+	}
 	return out
 }
 
-func (h *Hub) operatorReplied(ctx context.Context, m goslack.SearchMessage, selfID string) bool {
-	return operatorRepliedSince(ctx, h.Messages(), h.log, m, selfID)
+// operatorRepliedSince is operatorResponse without the reactions.
+func operatorRepliedSince(ctx context.Context, msgs MessageClient, log *slog.Logger, m goslack.SearchMessage, selfID string) bool {
+	replied, _ := operatorResponse(ctx, msgs, log, m, selfID)
+	return replied
 }
 
-// operatorRepliedSince reports whether selfID posted a non-empty text
+// operatorResponse reports whether selfID posted a non-empty text
 // message in the same conversation after `m.Timestamp`. It looks in
 // two places — both are needed because conversations.history alone
 // misses thread replies:
@@ -576,17 +606,20 @@ func (h *Hub) operatorReplied(ctx context.Context, m goslack.SearchMessage, self
 // (conversations.replies returns the parent alone), so the worst case
 // is one extra API call per scanned mention. Acceptable since
 // pending_only is an opt-in expensive filter already.
-func operatorRepliedSince(
+//
+// The thread read returns the mention itself too, so the reactions the
+// operator put on an unanswered one come at no extra call.
+func operatorResponse(
 	ctx context.Context,
 	msgs MessageClient,
 	log *slog.Logger,
 	m goslack.SearchMessage,
 	selfID string,
-) bool {
+) (replied bool, reacted []string) {
 	pivot, _ := strconv.ParseFloat(m.Timestamp, 64)
 	channelID := m.Channel.ID
 	if pivot <= 0 || channelID == "" || selfID == "" {
-		return false
+		return false, nil
 	}
 
 	hist, err := msgs.History(ctx, slack.HistoryParams{
@@ -597,20 +630,23 @@ func operatorRepliedSince(
 	if err != nil {
 		log.Debug("operator-reply history check failed", "channel", channelID, "err", err)
 	} else if hasOperatorTextSince(hist, m.Timestamp, selfID) {
-		return true
+		return true, nil
 	}
 
 	threadTS := format.ExtractThreadTS(m)
 	if threadTS == "" {
-		return false
+		return false, nil
 	}
 	replies, err := msgs.ThreadReplies(ctx, channelID, threadTS)
 	if err != nil {
 		log.Debug("operator-reply thread check failed",
 			"channel", channelID, "thread_ts", threadTS, "err", err)
-		return false
+		return false, nil
 	}
-	return hasOperatorTextSince(replies, m.Timestamp, selfID)
+	if hasOperatorTextSince(replies, m.Timestamp, selfID) {
+		return true, nil
+	}
+	return false, ownReactions(replies, m.Timestamp, selfID)
 }
 
 func hasOperatorTextSince(msgs []goslack.Message, mentionTS, selfID string) bool {

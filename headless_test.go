@@ -81,7 +81,7 @@ func TestHeadless_ExitCodes(t *testing.T) {
 		{"unknown tool", false, []string{"run", "nope"}, exitUsage, `unknown tool "nope"`},
 		{"unknown argument", false, []string{"run", "get_my_actions", "bogus=1"}, exitUsage, "takes: days, drafts, due"},
 		{"not a number", false, []string{"run", "get_my_actions", "days=abc"}, exitUsage, "not a number"},
-		{"required argument", false, []string{"run", "read_canvas"}, exitUsage, "needs channel="},
+		{"required argument", false, []string{"run", "get_channel_digest"}, exitUsage, "needs channel="},
 		{"read-only hides writes", true, []string{"run", "post_message", "channel=x", "text=y"}, exitUsage, "SLACK_READ_ONLY"},
 		{"tool error", false, []string{"run", "get_my_actions", "due=someday"}, exitToolError, ""},
 	}

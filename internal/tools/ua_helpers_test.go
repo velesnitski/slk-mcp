@@ -286,11 +286,11 @@ func TestDMActivityToHits_RefusesWithoutSelfIDAndSkipsOwnLines(t *testing.T) {
 		}, map[string][]goslack.Message{"4.0": {uaMsgOf("5.0", "U2", "their reply")}}),
 	}
 
-	if got := dmActivityToHits(cus, ""); got != nil {
+	if got := dmActivityToHits(cus, "", ""); got != nil {
 		t.Fatalf("without a self id the backstop must refuse, got %d hits", len(got))
 	}
 
-	got := dmActivityToHits(cus, "U1")
+	got := dmActivityToHits(cus, "U1", "")
 	if len(got) != 2 {
 		t.Fatalf("only the counterpart's messages become hits, got %d: %+v", len(got), got)
 	}

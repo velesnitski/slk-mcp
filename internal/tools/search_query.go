@@ -2,6 +2,7 @@ package tools
 
 import (
 	"strings"
+	"unicode"
 
 	goslack "github.com/slack-go/slack"
 )
@@ -30,6 +31,19 @@ func searchTerms(q string) []string {
 		}
 	}
 	return out
+}
+
+// wordFormHint is the line added to an empty result when the searched
+// words are Cyrillic: Slack matches whole words there, so a stem or
+// another inflection finds nothing (ADR 171). Operators do not count.
+// Empty for any other query. Pure.
+func wordFormHint(q string) string {
+	for _, t := range searchTerms(q) {
+		if strings.ContainsFunc(t, func(r rune) bool { return unicode.Is(unicode.Cyrillic, r) }) {
+			return "\nhint: Slack matches whole words, not stems – try other full forms of the word"
+		}
+	}
+	return ""
 }
 
 // splitQuery splits on spaces, keeping a "quoted phrase" as one token.

@@ -34,7 +34,7 @@ func TestDMActivityToHits_KeepsOthersDropsSelf(t *testing.T) {
 			},
 		),
 	}
-	hits := dmActivityToHits(cus, "ME")
+	hits := dmActivityToHits(cus, "ME", "")
 	if len(hits) != 2 {
 		t.Fatalf("want 2 hits (others only), got %d: %+v", len(hits), hits)
 	}
@@ -59,7 +59,7 @@ func TestDMActivityToHits_KeepsOthersDropsSelf(t *testing.T) {
 
 func TestDMActivityToHits_EmptySelfIsNoop(t *testing.T) {
 	cus := []*slack.ChannelUnread{dmChannelUnread("D1", []goslack.Message{dmMsg("OTHER", "200.0", "x")}, nil)}
-	if got := dmActivityToHits(cus, ""); got != nil {
+	if got := dmActivityToHits(cus, "", ""); got != nil {
 		t.Fatalf("empty self id must yield nil (can't exclude own messages); got %+v", got)
 	}
 }

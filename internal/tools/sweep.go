@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -95,6 +96,14 @@ func (s *sweep) incomplete() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return len(s.cut) > 0
+}
+
+// wasCut reports whether the deadline cut the named phase, as opposed to
+// the phase failing on its own.
+func (s *sweep) wasCut(phase string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Contains(s.cut, phase)
 }
 
 // phaseRank orders cut phases the way the sweep reads them, so the note

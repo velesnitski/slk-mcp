@@ -180,7 +180,7 @@ func (h *Hub) registerUnreadTools(s *server.MCPServer) {
 				mcp.WithNumber("limit", mcp.Description("Max hits (default: 30)")),
 				mcp.WithBoolean("with_context", mcp.Description("For each hit, fetch a few preceding messages from the same channel/DM (default: false)")),
 				mcp.WithNumber("context_messages", mcp.Description("How many preceding messages to inline when with_context=true (default: 3)")),
-				mcp.WithBoolean("pending_only", mcp.Description("Only keep mentions where you haven't posted a text reply afterwards (emoji reactions and file uploads don't count). Costs one conversations.history call per hit.")),
+				mcp.WithBoolean("pending_only", mcp.Description("Only keep mentions where you haven't posted a text reply afterwards (file uploads and emoji reactions don't count; your own reaction is shown on the line). Costs one conversations.history call per hit.")),
 				mcp.WithBoolean("strict_mention", mcp.Description("Only keep matches where the operator's user id literally appears as <@SELFID> in the message body. Filters Slack-search false positives in shared channels (default: false)")),
 				mcp.WithBoolean("drop_closing_acks", mcp.Description("Drop mentions whose body is a short closing acknowledgement (thanks/спасибо/ok/+1). Useful with pending_only (default: false)")),
 				mcp.WithBoolean("dm_history", mcp.Description("Backstop DMs against Slack search's indexing lag: also read recent DM history directly so a message the other party just sent isn't silently missed (Slack's `to:me` search can lag DMs by minutes). Default: true. Set false to skip the extra history reads for a faster, search-only sweep.")),
@@ -585,10 +585,10 @@ func (h *Hub) sweepUnread(ctx context.Context, sw *sweep, p unreadParams) (body,
 	}
 	wg.Wait()
 
-	if unreadErr != nil {
-		if sw.incomplete() {
-			return strings.TrimRight(sw.note(true), "\n"), p.afterTS, nil
-		}
+	// A pass the deadline cut still returns the channels it read; they and
+	// the other phases are shown under the "incomplete" note, and the
+	// cursor stays put (ADR 171).
+	if unreadErr != nil && !sw.wasCut("unread") {
 		return "", "", unreadErr
 	}
 
@@ -984,7 +984,8 @@ func (h *Hub) sweepMentions(ctx context.Context, sw *sweep, p mentionParams) (st
 		}); dmErr != nil {
 			h.log.Warn("mentions dm-history backstop failed; fresh DMs may lag", "err", dmErr)
 		}
-		if hits := dmActivityToHits(dmCus, selfID); len(hits) > 0 {
+		teamURL, _ := h.Unread().TeamURL(ctx)
+		if hits := dmActivityToHits(dmCus, selfID, teamURL); len(hits) > 0 {
 			matches = mergeSearchHits(matches, hits)
 		}
 	}
@@ -993,6 +994,7 @@ func (h *Hub) sweepMentions(ctx context.Context, sw *sweep, p mentionParams) (st
 	// drop them from every mentions sweep, not just pending_only. See ADR 021.
 	matches = filterBotSenders(matches)
 
+	var reacted map[string][]string
 	if p.pendingOnly {
 		if selfID == "" {
 			return "", errors.New("pending_only requires auth.test to succeed; got an empty self id")
@@ -1003,7 +1005,7 @@ func (h *Hub) sweepMentions(ctx context.Context, sw *sweep, p mentionParams) (st
 		}
 		// Display-only: a mention whose reply check did not run stays listed.
 		_ = sw.runDisplay("pending-check", func(c context.Context) error {
-			matches = h.filterPendingMentions(c, matches, selfID)
+			matches, reacted = h.filterPendingMentions(c, matches, selfID)
 			return c.Err()
 		})
 	}
@@ -1055,7 +1057,10 @@ func (h *Hub) sweepMentions(ctx context.Context, sw *sweep, p mentionParams) (st
 	}
 	names := h.Users().NamesFor(ctx, ids)
 	for _, m := range matches {
-		b.WriteString(format.SearchResultNamed(m, names))
+		b.WriteString(format.SearchResultExt(m, false, names))
+		if own := reacted[hitKey(m)]; len(own) > 0 {
+			b.WriteString(" · you reacted :" + strings.Join(own, ": :") + ":")
+		}
 		b.WriteByte('\n')
 		if p.withContext && m.Channel.ID != "" {
 			before, after := h.fetchMentionContext(ctx, m.Channel.ID, m.Timestamp, p.ctxN)

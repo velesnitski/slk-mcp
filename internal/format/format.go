@@ -1163,11 +1163,15 @@ func ChannelDigest(channelLabel string, messages []goslack.Message, users map[st
 		hidden = len(show) - maxShow
 		show = show[:maxShow]
 	}
+	cfg.replies = withoutShown(cfg.replies, show)
 	for _, m := range show {
 		if MentionsUser(m, cfg.selfID) {
 			b.WriteString(MentionMarker)
 		}
 		b.WriteString(messageLineImpl(m, users[m.User], users, cfg.fullText, cfg.msgLimit))
+		if m.SubType == "thread_broadcast" && m.ThreadTimestamp != "" {
+			b.WriteString(" (reply in the thread from " + ClockLabel(ParseTS(m.ThreadTimestamp)) + ", also sent here)")
+		}
 		if cfg.showTS && strings.TrimSpace(m.Timestamp) != "" {
 			b.WriteString(" ts=")
 			b.WriteString(m.Timestamp)
@@ -1206,6 +1210,35 @@ func ChannelDigest(channelLabel string, messages []goslack.Message, users map[st
 		b.WriteByte('\n')
 	}
 	return strings.TrimRight(b.String(), "\n")
+}
+
+// withoutShown drops the replies that are already listed as top-level
+// messages. A thread reply also sent to the conversation comes back both
+// ways and used to be printed twice (ADR 171). The input is not modified.
+// Pure.
+func withoutShown(replies map[string][]goslack.Message, show []goslack.Message) map[string][]goslack.Message {
+	shown := map[string]bool{}
+	for _, m := range show {
+		if m.ThreadTimestamp != "" && m.ThreadTimestamp != m.Timestamp {
+			shown[m.Timestamp] = true
+		}
+	}
+	if len(shown) == 0 || len(replies) == 0 {
+		return replies
+	}
+	out := make(map[string][]goslack.Message, len(replies))
+	for root, rs := range replies {
+		var kept []goslack.Message
+		for _, r := range rs {
+			if !shown[r.Timestamp] {
+				kept = append(kept, r)
+			}
+		}
+		if len(kept) > 0 {
+			out[root] = kept
+		}
+	}
+	return out
 }
 
 // orphanReplies returns the reply chains whose parent is not among

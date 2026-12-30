@@ -29,6 +29,9 @@ var (
 	//   https://example.slack.com/files/<USER_ID>/<FILE_ID>/<name>
 	// File IDs are F-prefixed alphanumerics.
 	fileURLRe = regexp.MustCompile(`/files/[^/]+/(F[A-Z0-9]+)`)
+	// canvasRefRe captures the file ID from a canvas link
+	// (https://example.slack.com/docs/<TEAM_ID>/<FILE_ID>) or a bare ID.
+	canvasRefRe = regexp.MustCompile(`^(?:https?://[^/]+/docs/[^/]+/)?(F[A-Z0-9]{6,})(?:[/?#].*)?$`)
 )
 
 // ParseSlackFileURL extracts the file ID from a Slack file URL, e.g.
@@ -40,6 +43,21 @@ var (
 func ParseSlackFileURL(raw string) (string, bool) {
 	m := fileURLRe.FindStringSubmatch(strings.TrimSpace(raw))
 	if len(m) < 2 {
+		return "", false
+	}
+	return m[1], true
+}
+
+// ParseCanvasRef extracts the file ID from a canvas link or a bare canvas
+// ID. Returns ("", false) for anything else, a channel name included:
+// those are never upper-case.
+func ParseCanvasRef(raw string) (string, bool) {
+	raw = strings.TrimSpace(raw)
+	if id, ok := ParseSlackFileURL(raw); ok {
+		return id, true
+	}
+	m := canvasRefRe.FindStringSubmatch(raw)
+	if m == nil {
 		return "", false
 	}
 	return m[1], true

@@ -409,7 +409,7 @@ func TestReadCanvas_MissingChannelArgumentIsRefused(t *testing.T) {
 
 	res := dcCallTool(t, h, "read_canvas", map[string]any{})
 
-	if got := res.Text(); got != "channel is required" {
+	if got := res.Text(); !res.IsError || !strings.Contains(got, "pass canvas") {
 		t.Errorf("missing channel rendered as %q", got)
 	}
 	if len(f.Calls()) != 0 {

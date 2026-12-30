@@ -14,6 +14,7 @@ import (
 	"github.com/mark3labs/mcp-go/server"
 	goslack "github.com/slack-go/slack"
 	"github.com/velesnitski/slk-mcp/internal/format"
+	"github.com/velesnitski/slk-mcp/internal/slack"
 )
 
 // canvasMaxBytes caps how much of a channel canvas we download and
@@ -29,17 +30,25 @@ func (h *Hub) registerCanvasTools(s *server.MCPServer) {
 	}
 	s.AddTool(
 		mcp.NewTool("read_canvas",
-			mcp.WithDescription("Read a canvas in a channel (or DM). Slack canvases are file-backed documents, not messages, so a regular digest only shows they exist — this resolves the channel's canvases (attached tab AND shared canvas files), picks one, downloads it, and returns its text. Meeting-notes canvases are usually titled with a date — pass `date` to check whether notes for that day exist: a miss lists the canvases that DO exist instead of a bare error."),
-			mcp.WithString("channel", mcp.Required(), mcp.Description("Channel name (#devops or devops), a DM as @handle or bare U… user id, or a canonical C/G/D conversation id")),
+			mcp.WithDescription("Read a canvas by its link or ID, or find one in a channel (or DM). Slack canvases are file-backed documents, not messages, so a regular digest only shows they exist — this resolves the channel's canvases (attached tab AND shared canvas files), picks one, downloads it, and returns its text. Meeting-notes canvases are usually titled with a date — pass `date` to check whether notes for that day exist: a miss lists the canvases that DO exist instead of a bare error."),
+			mcp.WithString("canvas", mcp.Description("Canvas link (https://<workspace>.slack.com/docs/T…/F…, as the unread summary prints it) or bare F… id. Reads that canvas directly; channel, date, match and list_only are then ignored. A link also picks the workspace.")),
+			mcp.WithString("channel", mcp.Description("Required without canvas. Channel name (#devops or devops), a DM as @handle or bare U… user id, or a canonical C/G/D conversation id")),
 			mcp.WithString("date", mcp.Description("Pick the canvas whose TITLE contains this date, tried in common spellings (2026-07-23 → 23.07.2026, 23.07.26, 23.07, 23/07/2026). Format: YYYY-MM-DD. The reliable selector for per-meeting notes canvases — titles carry the meeting date, file Created does not.")),
 			mcp.WithString("match", mcp.Description("Pick the canvas whose title contains this substring (case-insensitive), e.g. 'Tech Meet'. Combines with date (both must match when both set).")),
 			mcp.WithBoolean("list_only", mcp.Description("Just list the channel's canvases (title + created), without downloading any. Default: false.")),
 			mcp.WithString("workspace", mcp.Description(workspaceArgSingle)),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-			channel, err := req.RequireString("channel")
-			if err != nil {
-				return mcp.NewToolResultError("channel is required"), nil
+			channel := strings.TrimSpace(req.GetString("channel", ""))
+			ref := strings.TrimSpace(req.GetString("canvas", ""))
+			if id, ok := slack.ParseCanvasRef(firstNonEmpty(ref, channel)); ok {
+				return h.runReadCanvasByID(ctx, req.GetString("workspace", ""), firstNonEmpty(ref, channel), id), nil
+			}
+			if ref != "" {
+				return mcp.NewToolResultError(fmt.Sprintf("canvas %q is not a canvas link or an F… id", ref)), nil
+			}
+			if channel == "" {
+				return mcp.NewToolResultError("pass canvas (a link or F… id) or channel"), nil
 			}
 			scoped, _, errRes := h.scopedWorkspace(req.GetString("workspace", ""))
 			if errRes != nil {
@@ -56,6 +65,38 @@ func (h *Hub) registerCanvasTools(s *server.MCPServer) {
 			return mcp.NewToolResultText(txt), nil
 		},
 	)
+}
+
+// runReadCanvasByID reads one canvas named by link or ID, with no channel
+// lookup (ADR 171). A link's host picks the workspace.
+func (h *Hub) runReadCanvasByID(ctx context.Context, workspace, ref, id string) *mcp.CallToolResult {
+	scoped, _, note, errRes := h.routeWorkspace(ctx, workspace, ref)
+	if errRes != nil {
+		return errRes
+	}
+	file, err := scoped.Messages().FileInfo(ctx, id)
+	if err != nil {
+		return withRouteNote(mcp.NewToolResultError(fmt.Sprintf("canvas files.info (%s): %v", id, err)), note)
+	}
+	if !isCanvasFile(file) {
+		return mcp.NewToolResultError(fmt.Sprintf("file %s is a %s file, not a canvas – use read_document", id, file.Filetype))
+	}
+	txt, err := scoped.renderCanvasFile(ctx, "", file)
+	if err != nil {
+		return mcp.NewToolResultError(err.Error())
+	}
+	return mcp.NewToolResultText(txt)
+}
+
+// isCanvasFile reports whether a file is a canvas. Slack files canvases
+// under the "quip" type; a file with no type is given the benefit of the
+// doubt. Pure.
+func isCanvasFile(f goslack.File) bool {
+	switch f.Filetype {
+	case "", "quip", "canvas":
+		return true
+	}
+	return strings.Contains(f.Mimetype, "slack-docs")
 }
 
 // readCanvas resolves a channel's canvas and renders its text. Lookup
@@ -184,7 +225,8 @@ func (h *Hub) canvasSet(ctx context.Context, channelID string) ([]goslack.File, 
 	return files, nil
 }
 
-// renderCanvasFile downloads a resolved canvas file and renders it.
+// renderCanvasFile downloads a resolved canvas file and renders it. The
+// channel only labels the heading; empty leaves it out.
 func (h *Hub) renderCanvasFile(ctx context.Context, channel string, file goslack.File) (string, error) {
 	dl := file.URLPrivateDownload
 	if dl == "" {
@@ -210,7 +252,11 @@ func (h *Hub) renderCanvasFile(ctx context.Context, channel string, file goslack
 		title = "Canvas"
 	}
 	var out strings.Builder
-	fmt.Fprintf(&out, "# %s — #%s\n\n%s", title, channel, body)
+	out.WriteString("# " + title)
+	if channel != "" {
+		out.WriteString(" — #" + channel)
+	}
+	out.WriteString("\n\n" + body)
 	if truncated {
 		out.WriteString("\n\n_(canvas truncated)_")
 	}
