@@ -42,6 +42,7 @@ type unreadParams struct {
 	showTimings        bool
 	unreadSource       string
 	urg                digest.UrgencyOpts
+	only               channelSet // read just these conversations (ADR 168)
 }
 
 // mentionParams bundles the parsed get_mentions arguments for the same
@@ -125,6 +126,7 @@ func (h *Hub) registerUnreadTools(s *server.MCPServer) {
 				mcp.WithBoolean("skip_log_mode", mcp.Description("If true, omit log-mode channels (alert/error feeds) entirely. Cheap way to shrink the output when bot channels dominate (default: false)")),
 				mcp.WithBoolean("skip_git_mode", mcp.Description("If true, omit git-mode channels (CI / git-bot feeds) entirely. Cheap way to shrink the output when git activity dominates (default: false)")),
 				mcp.WithNumber("max_chars", mcp.Description("Soft cap on rendered body size (in characters), per workspace. Channels are emitted in urgency order; once the cap is reached, remaining channels are listed after it instead of inlined: each DM and the first 8 channels with one line (the newest message by someone else), the rest by name and count. Omit (default) to auto-cap to a total budget split across workspaces so a large backlog can't overflow the result. Pass 0 for unlimited, or a positive N for a hard per-workspace cap.")),
+				mcp.WithString("channels", mcp.Description("Comma-separated channel IDs or names: read only these. The 'next page' line after a capped summary gives the exact call for the channels it cut. Such a call returns no cursor: keep the one from the full summary.")),
 				mcp.WithNumber("priority_hours", mcp.Description("Window for the configured priority channels (SLACK_PRIORITY_CHANNELS / priority_channels per workspace): they are shown for this many hours whether or not you have read them, first in the output and marked ★. With `after`, everything newer than the cursor is shown instead. Default: 24; 0 = off.")),
 				mcp.WithNumber("dm_window_hours", mcp.Description("If > 0, also include DM and multi-party-DM conversations with activity in the last N hours, regardless of last_read. Surfaces threads the operator has already opened (decisions made in DMs, exec sync that has been read). 0 = disabled (default), DMs surface only when actually unread.")),
 				mcp.WithNumber("thread_mention_hours", mcp.Description("If > 0, additionally surface channels where the operator was @-mentioned in a thread reply within the last N hours, even when the thread parent is already read. Closes a silent-miss gap in the unread sweep — Slack pings the operator, but UnreadAll's reply fetch only covers replies to NEW top-level messages. Default: 24 (recommended).")),
@@ -159,6 +161,7 @@ func (h *Hub) registerUnreadTools(s *server.MCPServer) {
 					dmFullText:         req.GetBool("dm_full_text", true),
 					showTimings:        req.GetBool("show_timings", false),
 					unreadSource:       strings.ToLower(strings.TrimSpace(req.GetString("unread_source", ""))),
+					only:               newChannelSet(req.GetString("channels", "")),
 					urg: digest.UrgencyOpts{
 						Weight:        req.GetFloat("urgency_weight", 0),
 						ExtraKeywords: digest.ParseExtraKeywords(req.GetString("urgency_keywords", "")),
@@ -317,6 +320,11 @@ func (h *Hub) runUnreadSummary(ctx context.Context, p unreadParams, workspace st
 		}
 	}
 
+	emptyMsg := unreadEmptyMsg(p.mentionsOnly)
+	if len(p.only) > 0 {
+		emptyMsg = "nothing new in the requested channels (or not a joined channel's ID or name)"
+	}
+
 	var sections []string
 	for i, ws := range targets {
 		r := results[i]
@@ -337,9 +345,9 @@ func (h *Hub) runUnreadSummary(ctx context.Context, p unreadParams, workspace st
 		case err != nil:
 			sections = append(sections, workspaceSection(ws.Name, "_error: "+err.Error()+"_"))
 		case body == "" && !multi:
-			return mcp.NewToolResultText(unreadEmptyMsg(p.mentionsOnly))
+			return mcp.NewToolResultText(emptyMsg)
 		case body == "":
-			sections = append(sections, workspaceSection(ws.Name, unreadEmptyMsg(p.mentionsOnly)))
+			sections = append(sections, workspaceSection(ws.Name, emptyMsg))
 		case !multi:
 			return mcp.NewToolResultText("# Unread summary" + titleSuffix + " · " + format.TimeZoneNote() + "\n" + body)
 		default:
@@ -355,7 +363,7 @@ func (h *Hub) runUnreadSummary(ctx context.Context, p unreadParams, workspace st
 	// One exact token for the next delta pull — no more taking the min of
 	// the per-workspace cursor lines by hand. Excluded workspaces keep their
 	// incoming cursor in it, in registry order.
-	if combined := combinedCursor(workspaceOrder(h.workspaceTargets(workspace)), cursors); combined != "" {
+	if combined := combinedCursor(workspaceOrder(h.workspaceTargets(workspace)), cursors); combined != "" && len(p.only) == 0 {
 		out = strings.TrimRight(out, "\n") + "\n\ncursor: " + combined + " (pass as after= next pull for an exact per-workspace delta)"
 	}
 	return mcp.NewToolResultText(strings.TrimRight(out, "\n"))
@@ -487,7 +495,7 @@ func (h *Hub) sweepUnread(ctx context.Context, sw *sweep, p unreadParams) (body,
 	spawn(func() {
 		unreadErr = sw.run("unread", func(c context.Context) error {
 			r, e := h.Unread().UnreadAllWith(c, p.maxPer, slack.UnreadOpts{
-				Counts: p.unreadSource == "counts", Report: &countsRep, Stats: &unreadStats,
+				Counts: p.unreadSource == "counts", Report: &countsRep, Stats: &unreadStats, Only: p.only.filter(),
 			})
 			results = r
 			return e
@@ -565,7 +573,7 @@ func (h *Hub) sweepUnread(ctx context.Context, sw *sweep, p unreadParams) (body,
 	// of `results` and must survive an otherwise-empty sweep: a canvas
 	// edit can be the only thing that happened since the cursor.
 	nowUnix := time.Now().Unix()
-	if p.canvasHours > 0 {
+	if p.canvasHours > 0 && len(p.only) == 0 {
 		spawn(func() {
 			// canvasDelta degrades to "no canvases" on its own errors, so
 			// only the deadline can mark this phase cut.
@@ -637,7 +645,7 @@ func (h *Hub) sweepUnread(ctx context.Context, sw *sweep, p unreadParams) (body,
 	// Delta cursor: drop everything at or before `after` so a same-day
 	// re-pull returns only what arrived since. Applied after the DM /
 	// thread-mention merges so it prunes those too.
-	results = filterAfter(results, p.afterTS)
+	results = p.only.keep(filterAfter(results, p.afterTS))
 
 	// Answered-DM suppression: a DM where the operator holds the last
 	// word is a conversation they've already handled — Slack's last_read
@@ -754,6 +762,9 @@ func (h *Hub) sweepUnread(ctx context.Context, sw *sweep, p unreadParams) (body,
 	if sw.incomplete() {
 		cursor = p.afterTS
 	}
+	if len(p.only) > 0 {
+		cursor = "" // a page of a summary must not move the summary's cursor
+	}
 	if cursor != "" {
 		fmt.Fprintf(&b, "cursor: %s (pass as after= next pull for a delta)\n", cursor)
 	}
@@ -763,7 +774,8 @@ func (h *Hub) sweepUnread(ctx context.Context, sw *sweep, p unreadParams) (body,
 	b.WriteByte('\n')
 
 	logChannels := 0
-	var dropped, previews []string
+	var dropped, previews, cutIDs []string
+	shown := false
 	for _, r := range results {
 		users := h.resolveRefsWithReplies(ctx, r)
 		label := channelDisplayLabel(ctx, r.Channel, h.Users())
@@ -859,7 +871,13 @@ func (h *Hub) sweepUnread(ctx context.Context, sw *sweep, p unreadParams) (body,
 		if rendered == "" {
 			continue
 		}
-		if !budgetAppend(&b, rendered, p.maxChars) {
+		maxChars := p.maxChars
+		if len(p.only) > 0 && !shown {
+			maxChars = 0 // each page shows at least one channel, so paging ends
+		}
+		if budgetAppend(&b, rendered, maxChars) {
+			shown = true
+		} else {
 			// A DM keeps one line past the cap – its newest message from
 			// the other side – instead of a bare name in the footer: that
 			// line is what says whether to open it (ADR 147). Bounded at
@@ -870,6 +888,7 @@ func (h *Hub) sweepUnread(ctx context.Context, sw *sweep, p unreadParams) (body,
 				b.WriteString("\n\n")
 				continue
 			}
+			cutIDs = append(cutIDs, r.Channel.ID)
 			// The first few channels in rank order keep one line – the
 			// newest thing someone else said there – so a person's
 			// message is not reduced to a count. Feeds (git, log,
@@ -892,17 +911,17 @@ func (h *Hub) sweepUnread(ctx context.Context, sw *sweep, p unreadParams) (body,
 	if len(previews) > 0 {
 		fmt.Fprintf(&b, "+ %d channels cut by max_chars cap, newest line from someone else:\n%s\n",
 			len(previews), strings.Join(previews, "\n"))
-		if len(dropped) == 0 {
-			b.WriteString("  (use get_channel_digest to drill in)\n\n")
-		}
 	}
 	if len(dropped) > 0 {
 		more := ""
 		if len(previews) > 0 {
 			more = "more "
 		}
-		fmt.Fprintf(&b, "+ %d %schannels omitted by max_chars cap, with unread counts: %s\n  (use get_channel_digest to drill in)\n\n",
+		fmt.Fprintf(&b, "+ %d %schannels omitted by max_chars cap, with unread counts: %s\n",
 			len(dropped), more, strings.Join(dropped, ", "))
+	}
+	if len(cutIDs) > 0 {
+		b.WriteString("  next page: " + nextPageCall(cutIDs, p.afterTS, sw.ws, len(h.workspaceNames()) > 1) + "\n\n")
 	}
 	if p.includeRefs {
 		if footer := digest.RenderReferences(digest.CollectReferences(results)); footer != "" {

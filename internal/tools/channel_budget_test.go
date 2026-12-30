@@ -121,3 +121,76 @@ func TestRunUnreadSummary_CappedChannelsKeepAPreview(t *testing.T) {
 		t.Fatalf("a channel only the operator wrote in stays a count:\n%s", out)
 	}
 }
+
+// ADR 168: following "next page" from a capped summary shows every
+// channel exactly once, ends, and never offers a cursor.
+func TestRunUnreadSummary_NextPageReadsEveryCutChannel(t *testing.T) {
+	f := uaNewFakeSlack(t)
+	f.On("auth.test", uaAuthOK)
+	f.uaNoSearch()
+	f.uaNoCanvas()
+	f.uaUsers(map[string]string{"U2": "Sam"})
+	var channels []map[string]any
+	infos, history := map[string]map[string]any{}, map[string][]map[string]any{}
+	const n = 6
+	for i := 1; i <= n; i++ {
+		id, name := fmt.Sprintf("C%d", i), fmt.Sprintf("chan%02d", i)
+		channels = append(channels, uaChannel(id, name, nil))
+		infos[id] = uaChannel(id, name, map[string]any{"last_read": "1700000000.000000"})
+		history[id] = []map[string]any{uaMsg(uaTS(int64(-60-i), 100), "U2", strings.Repeat("padding ", 20), nil)}
+	}
+	f.uaConversations(t, channels...)
+	f.uaInfo(t, infos)
+	f.uaHistory(t, history)
+	h := uaHub(t, f)
+
+	p := uaUnreadDefaults()
+	p.maxChars = 300
+	p.afterTS = "1700000001.000000"
+	seen := map[string]int{}
+	for page := 0; ; page++ {
+		if page > n {
+			t.Fatal("paging does not end")
+		}
+		before := f.CountOf("conversations.info")
+		out := resultText(h.runUnreadSummary(context.Background(), p, ""))
+		for i := 1; i <= n; i++ {
+			seen[fmt.Sprintf("C%d", i)] += strings.Count(out, fmt.Sprintf("## #chan%02d", i))
+		}
+		if page > 0 {
+			if strings.Contains(out, "cursor:") {
+				t.Fatalf("a page must not offer a cursor:\n%s", out)
+			}
+			if got := f.CountOf("conversations.info") - before; got > len(p.only) {
+				t.Fatalf("page read %d conversations, want at most %d", got, len(p.only))
+			}
+		}
+		_, call, more := strings.Cut(out, "next page: get_unread_summary channels=")
+		if !more {
+			break
+		}
+		if !strings.Contains(call, "after="+p.afterTS) {
+			t.Fatalf("next page must start at the same cursor: %s", call)
+		}
+		p.only = newChannelSet(strings.Fields(call)[0])
+	}
+	for i := 1; i <= n; i++ {
+		if id := fmt.Sprintf("C%d", i); seen[id] != 1 {
+			t.Errorf("%s shown %d times, want 1", id, seen[id])
+		}
+	}
+}
+
+func TestRunUnreadSummary_UnknownChannelIsNotCaughtUp(t *testing.T) {
+	f := uaNewFakeSlack(t)
+	uaSweepFixture(t, f)
+	p := uaUnreadDefaults()
+	p.only = newChannelSet("#nope")
+	if out := resultText(uaHub(t, f).runUnreadSummary(context.Background(), p, "")); strings.Contains(out, "caught up") || !strings.Contains(out, "requested channels") {
+		t.Fatalf("got:\n%s", out)
+	}
+	p.only = newChannelSet("#alpha")
+	if out := resultText(uaHub(t, f).runUnreadSummary(context.Background(), p, "")); !strings.Contains(out, "a reply in the thread") {
+		t.Fatalf("by name, with thread replies:\n%s", out)
+	}
+}

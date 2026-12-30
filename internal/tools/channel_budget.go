@@ -88,3 +88,50 @@ func channelPreviewLine(label string, r *slack.ChannelUnread, users map[string]s
 	}
 	return "  " + label + " (" + omittedCount(r) + mark + "): " + line, true
 }
+
+// channelSet is the `channels` argument of get_unread_summary: IDs or
+// names; empty means every conversation (ADR 168).
+type channelSet map[string]bool
+
+func newChannelSet(csv string) channelSet {
+	s := channelSet{}
+	for _, ref := range splitCSV(csv) {
+		s[strings.TrimPrefix(ref, "#")] = true
+	}
+	return s
+}
+
+func (s channelSet) has(ch goslack.Channel) bool {
+	return len(s) == 0 || s[ch.ID] || s[ch.Name]
+}
+
+// filter is has for the unread pass; nil when there is nothing to filter.
+func (s channelSet) filter() func(goslack.Channel) bool {
+	if len(s) == 0 {
+		return nil
+	}
+	return s.has
+}
+
+func (s channelSet) keep(list []*slack.ChannelUnread) []*slack.ChannelUnread {
+	out := list[:0:0]
+	for _, r := range list {
+		if s.has(r.Channel) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// nextPageCall is the call that reads the channels a summary cut, from
+// the cursor that summary started at. Pure.
+func nextPageCall(ids []string, after, workspace string, multi bool) string {
+	call := "get_unread_summary channels=" + strings.Join(ids, ",")
+	if after != "" {
+		call += " after=" + after
+	}
+	if multi && workspace != "" {
+		call += " workspace=" + workspace
+	}
+	return call
+}

@@ -34,7 +34,7 @@ func (h *Hub) registerActionTools(s *server.MCPServer) {
 			"due=today (default) lists what is overdue or due today, plus undated asks nobody answered and requests of yours nobody replied to for stale_hours — the ping list; due=week looks 7 days ahead; due=all lists every open item. Found by phrase rules (Russian and English), not by a model: a commitment worded unusually can be missed, and the output says so.",
 		Opts: []mcp.ToolOption{
 			mcp.WithString("due", mcp.Description("today (default) | week | all")),
-			mcp.WithNumber("days", mcp.Description("How far back to look for commitments, in days (default: 7, max 30)")),
+			mcp.WithNumber("days", mcp.Description("How far back to look for new commitments, in days (default: 7, max 30). Items found open earlier stay listed past this window until they are settled, up to 31 days")),
 			mcp.WithNumber("stale_hours", mcp.Description("An undated ask or request with no reply for this long is listed for a ping (default: 24)")),
 			mcp.WithNumber("limit", mcp.Description("Max commitments checked per workspace, newest first (default: 60)")),
 			mcp.WithString("workspace", mcp.Description(workspaceArgAll)),
@@ -244,12 +244,43 @@ func (h *Hub) myActions(ctx context.Context, sw *sweep, p actionParams) (string,
 	}
 	toMe = filterOwnMessages(toMe, selfID)
 
+	// Open items of earlier runs the searches no longer return (ADR 168).
+	carried := h.loadCarried(p.now)
+	found := map[string]bool{}
+	for _, hs := range [][]goslack.SearchMessage{hits[0], toMe} {
+		for _, m := range hs {
+			found[itemKey(m.Channel.ID, m.Timestamp)] = true
+		}
+	}
+	var reread []goslack.SearchMessage
+	var unread []string
+	_ = sw.run("carried", func(c context.Context) error {
+		reread, unread = h.rereadCarried(c, carried, found)
+		return c.Err()
+	})
+	for _, m := range reread {
+		if m.User == selfID {
+			hits[0] = append(hits[0], m)
+		} else {
+			toMe = append(toMe, m)
+		}
+	}
+
 	bots, authors := h.roster(ctx)
 	items := classifyHits(hits[0], toMe, selfID, bots, orderByAuthor(authors, p.order, h.cfg.AuthorDateOrder))
 	sort.Slice(items, func(i, j int) bool { return items[i].ts > items[j].ts })
-	if len(items) > p.limit {
-		items = items[:p.limit]
+	// The limit bounds new commitments; known open ones are always checked.
+	kept, fresh, overLimit := items[:0:0], 0, 0
+	for _, it := range items {
+		if _, known := carried[it.key()]; !known {
+			if fresh++; fresh > p.limit {
+				overLimit++
+				continue
+			}
+		}
+		kept = append(kept, it)
 	}
+	items = kept
 
 	_ = sw.run("follow-ups", func(c context.Context) error {
 		h.resolveItems(c, items, selfID)
@@ -268,7 +299,25 @@ func (h *Hub) myActions(ctx context.Context, sw *sweep, p actionParams) (string,
 		}
 		truncated = append(truncated, fmt.Sprintf("%s only since %s", what, stampLabel(oldestHit(hs), p.order)))
 	}
-	return h.renderActions(ctx, items, p, selfID, truncated) + sw.note(false), items, nil
+	body := h.renderActions(ctx, items, p, selfID, truncated)
+	if n := carryNote(len(reread), len(unread), overLimit, p.limit); n != "" {
+		body += n + "\n"
+	}
+
+	open := openToCarry(items, p, selfID, carried)
+	if sw.incomplete() {
+		unread = unread[:0]
+		for k := range carried {
+			unread = append(unread, k) // a partial run settles nothing
+		}
+	}
+	for _, k := range unread {
+		if _, ok := open[k]; !ok {
+			open[k] = carried[k]
+		}
+	}
+	h.saveCarried(open)
+	return body + sw.note(false), items, nil
 }
 
 // fillByDay re-reads a capped "… after:<date>" query one day at a time,

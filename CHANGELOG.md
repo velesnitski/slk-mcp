@@ -5,6 +5,29 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.91.0] - 2026-12-30
+
+### Added
+
+- **get_unread_summary: next page for channels the cap cut.** The footer
+  now gives the exact call (`channels=… after=…`) that reads them, thread
+  replies included, without re-reading every conversation. Each page shows
+  at least one channel and never moves the delta cursor (ADR 168).
+
+### Fixed
+
+- **get_my_actions: open items no longer vanish.** An item still open is
+  re-read by reference once it leaves the search window or page limit, and
+  stays listed until it is settled, deleted or 31 days old. References are
+  stored locally, never message text (ADR 168).
+- **get_my_actions: `limit` no longer cuts silently.** The output says how
+  many older commitments were not checked.
+
+### Security
+
+- **Dependencies:** mcp-go 1.10.0 (GO-2026-6911, in client code this server
+  does not ship) and golang.org/x/sys 0.51.0 (CVE-2026-39824) (ADR 169).
+
 ## [1.90.2] - 2026-12-16
 
 ### Fixed

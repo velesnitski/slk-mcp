@@ -54,6 +54,8 @@ type UnreadOpts struct {
 	Report *CountsReport
 	// Stats, when set, receives how the unread pass spent its calls.
 	Stats *UnreadStats
+	// Only, when set, limits the pass to the conversations it accepts.
+	Only func(goslack.Channel) bool
 }
 
 // UnreadStats says how one unread pass spent its calls (ADR 132).
@@ -489,6 +491,15 @@ func (s *UnreadService) UnreadAllWith(ctx context.Context, maxPerChannel int, op
 		return nil, err
 	}
 	listed := time.Since(start)
+	if opts.Only != nil {
+		var kept []goslack.Channel
+		for _, ch := range channels {
+			if opts.Only(ch) {
+				kept = append(kept, ch)
+			}
+		}
+		channels = kept
+	}
 	if opts.Counts {
 		channels = s.filterByCounts(ctx, channels, opts.Report)
 	}
