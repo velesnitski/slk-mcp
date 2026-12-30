@@ -35,6 +35,9 @@ func (f *fakeAudioClient) AddReaction(ctx context.Context, channelID, timestamp,
 func (f *fakeAudioClient) Delete(ctx context.Context, channelID, timestamp string) error {
 	return errors.New("not used")
 }
+func (f *fakeAudioClient) Edit(ctx context.Context, channelID, timestamp, text string) error {
+	return errors.New("not used")
+}
 func (f *fakeAudioClient) MessageAt(ctx context.Context, channelID, ts string) (*goslack.Message, error) {
 	return nil, errors.New("not used")
 }

@@ -4,7 +4,7 @@
 [![Go](https://img.shields.io/badge/go-1.26%2B-00ADD8.svg?logo=go)](https://go.dev/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/velesnitski/slk-mcp)](https://github.com/velesnitski/slk-mcp/releases)
-[![Tools](https://img.shields.io/badge/tools-36-purple.svg)](#tools)
+[![Tools](https://img.shields.io/badge/tools-37-purple.svg)](#tools)
 [![Stars](https://img.shields.io/github/stars/velesnitski/slk-mcp?style=social)](https://github.com/velesnitski/slk-mcp/stargazers)
 
 Slack MCP server for [Claude Code](https://claude.com/claude-code), [GitHub Copilot](https://github.com/features/copilot), [Cursor](https://cursor.com), [JetBrains IDEs](https://www.jetbrains.com/help/idea/mcp.html), and any MCP-compatible client.
@@ -151,6 +151,7 @@ Restart Claude Code afterwards; it reads the server list at session start.
 | `manage_usergroup` | Create a user group or set, add or remove its members by handle or name (disabled in `SLACK_READ_ONLY`) |
 | `post_message` | Post a message; `@handle`, `@Full Name` or `@group` becomes a real mention (disabled in `SLACK_READ_ONLY`) |
 | `add_reaction` | Add an emoji reaction (disabled in `SLACK_READ_ONLY`) |
+| `edit_message` | Replace the text of a message by permalink or channel+ts — only ones this token posted (disabled in `SLACK_READ_ONLY`) |
 | `delete_message` | Delete a message by permalink or channel+ts — only ones this token posted (disabled in `SLACK_READ_ONLY`) |
 | `set_status` | Set/clear your custom status (text + emoji + auto-expiry) and optional presence; you-global by default (disabled in `SLACK_READ_ONLY`, needs user token) |
 | `set_presence` | Flip presence away/auto WITHOUT touching your status; you-global by default (disabled in `SLACK_READ_ONLY`, needs user token) |
@@ -294,7 +295,7 @@ slk-mcp run get_my_actions due=today drafts=true --post @me   # morning digest i
 | `SLACK_CHANNELS` | No | Default channels for digest/recap (comma-separated). If unset, tools auto-discover the channels you've joined. |
 | `SLACK_PRIORITY_CHANNELS` | No | Channels (names or IDs, comma-separated) that `get_unread_summary` always shows for its window, even when you have already read them — first in the output, marked `★`, with `· read` when nothing in them is new to you. Window: `priority_hours` (default 24) or everything after the `after` cursor. Channels it cannot find are named in the output. Per extra workspace: `priority_channels`. ADR 112. |
 | `SLACK_AUTODISCOVER_LIMIT` | No | Cap on auto-discovered channel count when `SLACK_CHANNELS` is unset (default: `50`) |
-| `SLACK_READ_ONLY` | No | `true` to disable `post_message`, `add_reaction`, `delete_message`, `mark_read`, `manage_usergroup`, `edit_canvas`, `set_status`, `set_presence`, `set_dnd`, `archive_channel`, `unarchive_channel` |
+| `SLACK_READ_ONLY` | No | `true` to disable `post_message`, `edit_message`, `add_reaction`, `delete_message`, `mark_read`, `manage_usergroup`, `edit_canvas`, `set_status`, `set_presence`, `set_dnd`, `archive_channel`, `unarchive_channel` |
 | `SLACK_FFMPEG_BIN` | No | ffmpeg binary for `transcribe_audio` (default: `ffmpeg` from PATH) |
 | `SLACK_WHISPER_BIN` | No | whisper.cpp binary for `transcribe_audio` (default: `whisper-cli` from PATH) |
 | `SLACK_WHISPER_MODEL` | No | ggml model file for `transcribe_audio` (default: `~/.cache/whisper/ggml-small.bin`) |

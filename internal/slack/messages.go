@@ -153,6 +153,20 @@ func (s *MessageService) Delete(ctx context.Context, channelID, timestamp string
 	return nil
 }
 
+// Edit replaces a message's text via chat.update. Slack enforces
+// ownership, as it does for Delete. Sending text alone drops the old
+// blocks, so the new text is what renders; attachments stay.
+func (s *MessageService) Edit(ctx context.Context, channelID, timestamp, text string) error {
+	err := ratelimit.Do(ctx, s.log, 0, func() error {
+		_, _, _, uerr := s.api.UpdateMessageContext(ctx, channelID, timestamp, goslack.MsgOptionText(text, false))
+		return uerr
+	})
+	if err != nil {
+		return fmt.Errorf("chat.update: %w", err)
+	}
+	return nil
+}
+
 // MessageAt returns the single message posted at ts in channelID. A
 // point lookup via conversations.history (inclusive latest, limit 1)
 // covers top-level messages; thread replies never appear in channel

@@ -153,9 +153,9 @@ func (h *Hub) scopedWorkspace(name string) (scoped *Hub, wsName string, errRes *
 // the shared contract: explicit arguments win, the permalink only
 // fills what the caller left empty. useThreadTS selects the thread
 // root (get_thread) over the message's own ts (mark_read, audio) and
-// also names the field in error messages. delete_message deliberately
-// does NOT use this helper — there the permalink overrides explicit
-// args and short-circuits name resolution (see runDeleteMessage).
+// also names the field in error messages. delete_message and edit_message
+// deliberately do NOT use this helper — there the permalink overrides explicit
+// args and short-circuits name resolution (see resolveOwnMessage).
 func resolveMessageRef(permalink, channel, ts string, useThreadTS bool) (string, string, *mcp.CallToolResult) {
 	if strings.TrimSpace(permalink) != "" {
 		p, err := slack.ParseSlackPermalink(permalink)

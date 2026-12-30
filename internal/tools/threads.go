@@ -281,28 +281,55 @@ func (h *Hub) registerThreadTools(s *server.MCPServer) {
 			},
 		)
 	}
+
+	if !h.cfg.IsDisabled("edit_message") {
+		s.AddTool(
+			mcp.NewTool("edit_message",
+				mcp.WithDescription("Replace the text of a message you already posted (chat.update). It keeps its place, thread and replies; Slack may mark it as edited. `text` is the WHOLE new message, not a patch. Pass either a Slack permalink OR channel + timestamp. Slack only allows editing messages this token's identity posted, and a workspace can limit for how long."),
+				mcp.WithString("text", mcp.Required(), mcp.Description("Full new message text (Slack markdown)")),
+				mcp.WithString("channel", mcp.Description("Channel name or ID; @handle or a user ID for that person's DM — required unless permalink is given")),
+				mcp.WithString("timestamp", mcp.Description("Message ts to edit (e.g. the value returned by post_message) — required unless permalink is given")),
+				mcp.WithString("permalink", mcp.Description("Slack message permalink — resolves channel + timestamp on its own")),
+				mcp.WithString("workspace", mcp.Description(workspaceArgSingle)),
+				mcp.WithBoolean("resolve_mentions", mcp.Description("Turn @names in the text into real Slack mentions, as post_message does (default: true).")),
+			),
+			func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+				return h.runEditMessage(ctx,
+					req.GetString("workspace", ""),
+					req.GetString("channel", ""),
+					req.GetString("timestamp", ""),
+					permalinkArg(req),
+					req.GetString("text", ""),
+					req.GetBool("resolve_mentions", true)), nil
+			},
+		)
+	}
 }
 
-// runDeleteMessage deletes one message, targeting it by permalink (which
-// resolves both channel and ts in a single paste) or by channel + ts.
-// Factored out of the tool closure so the input-validation and
-// workspace-routing paths — all of which return before any Slack call —
-// are unit-testable without a live server. The permalink, when supplied,
-// wins: it already carries a canonical channel ID, so no name lookup runs.
-func (h *Hub) runDeleteMessage(ctx context.Context, workspace, channel, timestamp, permalink string) *mcp.CallToolResult {
+// ownMessage is the one message a delete or an edit acts on.
+type ownMessage struct {
+	scoped        *Hub
+	channelID, ts string
+	where         string // "#name [workspace]" for the confirmation
+	note          string // set when a permalink chose the workspace
+}
+
+// resolveOwnMessage finds the target of delete_message and edit_message by
+// permalink (which resolves both channel and ts in a single paste) or by
+// channel + ts. The input-validation and workspace-routing paths return
+// before any Slack call. The permalink, when supplied, wins: it already
+// carries a canonical channel ID, so no name lookup runs.
+func (h *Hub) resolveOwnMessage(ctx context.Context, workspace, channel, timestamp, permalink string) (ownMessage, *mcp.CallToolResult) {
 	channelID := ""
 	if strings.TrimSpace(permalink) != "" {
 		p, err := slack.ParseSlackPermalink(permalink)
 		if err != nil {
-			return mcp.NewToolResultError("invalid permalink: " + err.Error())
+			return ownMessage{}, mcp.NewToolResultError("invalid permalink: " + err.Error())
 		}
 		channelID, timestamp = p.ChannelID, p.TS
 	}
-	if channelID == "" && strings.TrimSpace(channel) == "" {
-		return mcp.NewToolResultError("provide a permalink, or channel + timestamp")
-	}
-	if strings.TrimSpace(timestamp) == "" {
-		return mcp.NewToolResultError("provide a permalink, or channel + timestamp")
+	if (channelID == "" && strings.TrimSpace(channel) == "") || strings.TrimSpace(timestamp) == "" {
+		return ownMessage{}, mcp.NewToolResultError("provide a permalink, or channel + timestamp")
 	}
 
 	// A permalink names its own workspace by host; honour it, or a link
@@ -310,29 +337,68 @@ func (h *Hub) runDeleteMessage(ctx context.Context, workspace, channel, timestam
 	// channel. The explicit `workspace` argument still wins. ADR 110.
 	scoped, wsName, note, errRes := h.routeWorkspace(ctx, workspace, permalink)
 	if errRes != nil {
-		return errRes
+		return ownMessage{}, errRes
 	}
 
 	// Resolve the name only when the permalink didn't already hand us an ID.
 	if channelID == "" {
-		id, err := scoped.Channels().ResolveID(ctx, channel)
+		id, err := scoped.resolveConversation(ctx, channel)
 		if err != nil {
-			return withRouteNote(mcp.NewToolResultError(err.Error()), note)
+			return ownMessage{}, withRouteNote(mcp.NewToolResultError(err.Error()), note)
 		}
 		channelID = id
 	}
 
-	if err := scoped.Messages().Delete(ctx, channelID, timestamp); err != nil {
-		return withRouteNote(mcp.NewToolResultError(deleteErrorHint(err)), note)
+	where := channelID
+	if name := strings.TrimPrefix(channel, "#"); name != "" {
+		where = "#" + name
 	}
+	return ownMessage{scoped, channelID, timestamp, where + h.wsLabel(wsName), note}, nil
+}
 
-	where := strings.TrimPrefix(channel, "#")
-	if where != "" {
-		where = "#" + where
-	} else {
-		where = channelID
+// runDeleteMessage deletes one of the operator's own messages.
+func (h *Hub) runDeleteMessage(ctx context.Context, workspace, channel, timestamp, permalink string) *mcp.CallToolResult {
+	m, errRes := h.resolveOwnMessage(ctx, workspace, channel, timestamp, permalink)
+	if errRes != nil {
+		return errRes
 	}
-	return mcp.NewToolResultText(fmt.Sprintf("deleted message %s in %s%s", timestamp, where, h.wsLabel(wsName)))
+	if err := m.scoped.Messages().Delete(ctx, m.channelID, m.ts); err != nil {
+		return withRouteNote(mcp.NewToolResultError(deleteErrorHint(err)), m.note)
+	}
+	return mcp.NewToolResultText(fmt.Sprintf("deleted message %s in %s", m.ts, m.where))
+}
+
+// runEditMessage replaces the text of one of the operator's own messages.
+// ADR 172.
+func (h *Hub) runEditMessage(ctx context.Context, workspace, channel, timestamp, permalink, text string, mentions bool) *mcp.CallToolResult {
+	if strings.TrimSpace(text) == "" {
+		return mcp.NewToolResultError("text is required (to remove a message use delete_message)")
+	}
+	m, errRes := h.resolveOwnMessage(ctx, workspace, channel, timestamp, permalink)
+	if errRes != nil {
+		return errRes
+	}
+	text, mentioned := m.scoped.linkMentions(ctx, text, mentions)
+	if err := m.scoped.Messages().Edit(ctx, m.channelID, m.ts, text); err != nil {
+		return withRouteNote(mcp.NewToolResultError(editErrorHint(err)), m.note)
+	}
+	return mcp.NewToolResultText(withLine(fmt.Sprintf("edited message %s in %s", m.ts, m.where), mentioned))
+}
+
+// editErrorHint does for chat.update what deleteErrorHint does for
+// chat.delete.
+func editErrorHint(err error) string {
+	e := err.Error()
+	switch {
+	case strings.Contains(e, "cant_update_message"):
+		return e + " — you can only edit messages this token's identity posted"
+	case strings.Contains(e, "edit_window_closed"):
+		return e + " — the workspace no longer allows editing this message; post a correction instead"
+	case strings.Contains(e, "message_not_found"):
+		return e + " — no message at that channel + timestamp (deleted, or wrong ts/channel)"
+	default:
+		return e
+	}
 }
 
 // deleteErrorHint turns Slack's terse delete failures into something
@@ -377,33 +443,8 @@ func (h *Hub) runPostMessage(ctx context.Context, workspace, channel, text, thre
 		}
 		channelID = id
 	}
-	// Typed @names become real mentions against this workspace's roster,
-	// before the dedup guard so it compares what Slack will store. A
-	// roster that can't be read sends the text as typed and says so: a
-	// message without pings beats no message. ADR 137.
-	note := ""
-	if mentions && strings.Contains(text, "@") {
-		users, err := scoped.Users().List(ctx)
-		if err != nil {
-			note = "mentions not resolved, the user list could not be read: " + err.Error()
-		} else {
-			m := resolveMentions(text, users)
-			// Words no person answers to may be user groups; read them only
-			// then, and quietly skip them when the token cannot (ADR 138).
-			if len(m.unresolved) > 0 {
-				if groups, gerr := scoped.Groups().List(ctx); gerr == nil {
-					m = resolveMentions(text, users, groups...)
-				}
-			}
-			text, note = m.text, mentionNote(m)
-		}
-	}
-	withNote := func(s string) string {
-		if note == "" {
-			return s
-		}
-		return s + "\n" + note
-	}
+	// Before the dedup guard, so it compares what Slack will store.
+	text, note := scoped.linkMentions(ctx, text, mentions)
 	// Dedup guard: skip when the authenticated user already posted the
 	// identical text here within the window. Best-effort — fails open
 	// (posts) when self can't be identified or history can't be read.
@@ -414,7 +455,38 @@ func (h *Hub) runPostMessage(ctx context.Context, workspace, channel, text, thre
 	if err != nil {
 		return mcp.NewToolResultError(err.Error())
 	}
-	return mcp.NewToolResultText(withNote(fmt.Sprintf("posted to #%s%s (ts: %s)", channel, h.wsLabel(wsName), ts)))
+	return mcp.NewToolResultText(withLine(fmt.Sprintf("posted to #%s%s (ts: %s)", channel, h.wsLabel(wsName), ts), note))
+}
+
+// linkMentions turns typed @names into real mentions against this
+// workspace's roster and returns a note on who was tagged. A roster that
+// can't be read leaves the text as typed and says so: a message without
+// pings beats no message. ADR 137.
+func (h *Hub) linkMentions(ctx context.Context, text string, enabled bool) (string, string) {
+	if !enabled || !strings.Contains(text, "@") {
+		return text, ""
+	}
+	users, err := h.Users().List(ctx)
+	if err != nil {
+		return text, "mentions not resolved, the user list could not be read: " + err.Error()
+	}
+	m := resolveMentions(text, users)
+	// Words no person answers to may be user groups; read them only then,
+	// and quietly skip them when the token cannot (ADR 138).
+	if len(m.unresolved) > 0 {
+		if groups, gerr := h.Groups().List(ctx); gerr == nil {
+			m = resolveMentions(text, users, groups...)
+		}
+	}
+	return m.text, mentionNote(m)
+}
+
+// withLine appends note on its own line, when there is one.
+func withLine(s, note string) string {
+	if note == "" {
+		return s
+	}
+	return s + "\n" + note
 }
 
 // recentSelfDuplicate reports whether the authenticated user already

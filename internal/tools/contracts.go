@@ -55,6 +55,7 @@ type MessageClient interface {
 	Post(ctx context.Context, channelID, text, threadTS string) (string, error)
 	AddReaction(ctx context.Context, channelID, timestamp, emoji string) error
 	Delete(ctx context.Context, channelID, timestamp string) error
+	Edit(ctx context.Context, channelID, timestamp, text string) error
 	MessageAt(ctx context.Context, channelID, ts string) (*goslack.Message, error)
 	DownloadFile(ctx context.Context, downloadURL string, w io.Writer) error
 	FileInfo(ctx context.Context, fileID string) (goslack.File, error)

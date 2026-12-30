@@ -196,7 +196,7 @@ func TestIntegration_ReadOnlyHidesWriteTools(t *testing.T) {
 	c := itServe(t, newITSlack(t).srv.URL, true)
 
 	names := itToolNames(t, c)
-	for _, write := range []string{"post_message", "delete_message", "add_reaction", "archive_channel", "set_status"} {
+	for _, write := range []string{"post_message", "edit_message", "delete_message", "add_reaction", "archive_channel", "set_status"} {
 		if names[write] {
 			t.Errorf("read-only mode still serves the write tool %q", write)
 		}

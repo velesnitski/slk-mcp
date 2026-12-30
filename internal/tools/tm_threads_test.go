@@ -628,7 +628,7 @@ func TestRegisterThreadTools_ReadOnlyHidesEveryWrite(t *testing.T) {
 			t.Fatalf("read-only must keep %s, got %v", read, names)
 		}
 	}
-	for _, write := range []string{"post_message", "add_reaction", "delete_message"} {
+	for _, write := range []string{"post_message", "edit_message", "add_reaction", "delete_message"} {
 		if tmHas(names, write) {
 			t.Fatalf("read-only must drop %s, got %v", write, names)
 		}
@@ -639,7 +639,7 @@ func TestRegisterThreadTools_RegistersEveryToolByDefault(t *testing.T) {
 	f := newFakeSlack(t)
 	names := tmToolNames(t, tmThreadServer(t, newFakeHub(t, f)))
 
-	for _, want := range []string{"get_thread", "get_user_messages", "post_message", "add_reaction", "delete_message"} {
+	for _, want := range []string{"get_thread", "get_user_messages", "post_message", "edit_message", "add_reaction", "delete_message"} {
 		if !tmHas(names, want) {
 			t.Fatalf("%s should be registered, got %v", want, names)
 		}
@@ -651,7 +651,7 @@ func TestRegisterThreadTools_HonoursTheDisabledList(t *testing.T) {
 	h := newFakeHub(t, f, func(c *config.Config) {
 		c.DisabledTools = map[string]struct{}{
 			"get_thread": {}, "get_user_messages": {}, "post_message": {},
-			"add_reaction": {}, "delete_message": {},
+			"add_reaction": {}, "delete_message": {}, "edit_message": {},
 		}
 	})
 	if names := tmToolNames(t, tmThreadServer(t, h)); len(names) != 0 {
