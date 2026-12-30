@@ -5,7 +5,7 @@ go 1.26.0
 require (
 	github.com/mark3labs/mcp-go v1.10.0
 	github.com/slack-go/slack v0.36.0
-	github.com/zalando/go-keyring v0.2.8
+	github.com/zalando/go-keyring v0.2.9
 )
 
 require (
